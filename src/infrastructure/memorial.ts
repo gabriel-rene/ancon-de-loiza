@@ -12,7 +12,7 @@ import { box, fp, toWorld, type Builders, type Footprint, type GroundAt } from '
  * along the bank (the pad's lateral axis).
  */
 export const MEMORIAL = { deck: 0.35, blue: 0x2f5f9e, car: 0x16171a, tail: 0x8b1e1a, post: 0x2a2622, orange: 0xd9552f, bulbs: 14 };
-const PAINT = { glass: 0x36414c, tyre: 0x111111, rim: 0x6b6d70, stripe: 0xe8e6df, bulb: 0xffe2a8, wire: 0x1a1a1a };
+const PAINT = { glass: 0x1c2228, tyre: 0x111111, rim: 0x6b6d70, stripe: 0xe8e6df, bulb: 0xffe2a8, wire: 0x1a1a1a };
 /** Pontoon depth under the water, walkway length, post heights, the bulb string's sag (m); the striped pole's lean. */
 const HULL = 0.5, WALK = 3, POST_H = 3.2, ORANGE_H = 1.5, POLE_H = 2.6, SAG = 0.55, LEAN = (12 * Math.PI) / 180;
 

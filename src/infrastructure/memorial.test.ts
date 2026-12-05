@@ -34,6 +34,18 @@ describe('the memorial at the landing', () => {
     const l = stationLayout(pad, 'museum', true, up, dry), y = l.yard!;
     for (const o of [l.house!, y.buren, y.vivero, y.container, y.curb]) expect(rectsOverlap(f, o, 0.5)).toBe(false);
   });
+  test('a dark car: above the wheels, every car colour but the red tail lights is near-black (the glass too)', () => {
+    // At golden hour a lighter glass band (0x36414c) caught the sun and read as a pickup's box (Task 11 art pass).
+    const b = makeBuilders(); buildMemorial(b, memorialFootprint(pad, 1), 0, () => 0.4);
+    const iron = finish(b).iron!, p = iron.attributes.position, c = iron.attributes.color;
+    let lightest = 0;
+    for (let k = 0; k < p.count; k++) {
+      if (p.getY(k) < 1 || c.getX(k) > 0.2) continue;   // wheels below; tail lights are red
+      lightest = Math.max(lightest, c.getX(k), c.getY(k), c.getZ(k));
+    }
+    expect(lightest).toBeGreaterThan(0);
+    expect(lightest).toBeLessThan(0.03);
+  });
   test('the walkway\'s legs reach sloping ground at its inland end', () => {
     // Ground rising 0.3 m per metre inland (a = x on this pad): the walkway's far end is well above the deck.
     const f = memorialFootprint(pad, 1), g = (x: number) => 0.3 * x, b = makeBuilders(); buildMemorial(b, f, 0, g);
