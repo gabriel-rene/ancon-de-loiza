@@ -37,6 +37,8 @@ const PAINT = {
 const WALL_H = 2.6, ZOCO = 0.6, ROOF_TILT = 0.38;
 /** Bar Restaurant El Ancón: half-wall and eave heights, the closed room's length, roof overhang to the river (m, inferred from the photos). */
 const BAR = { half: 1.0, eaveFront: 2.9, eaveBack: 3.35, room: 4.6, over: 0.8 };
+/** Where the gate stands in the Cortijo yard wall: footprint-local x (the wall's street face is at z = zs·(hz − 0.12)). */
+export const gateX = (f: Footprint) => f.hx - 1.2;
 /** The Cortijo house's front yard, between the house and the street (m). */
 const YARD = 2.2;
 
@@ -298,7 +300,7 @@ function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1, paint: keyof t
   box(b.wood, f, [0.04, 0.8, 0.7], rx - 1.12, top + 1.3, rz, PAINT.dark);
   // Yard wall along the street: orange-red, white caps and pillars; a wire gate and a red iron gate (museum: coral
   // wall, caps and pillars, the wall closed where the iron gate stood).
-  const wz = zs * (f.hz - 0.12), wh = 1.0, gate = [f.hx - 1.2, 1.4] as const, iron = [-f.hx + 1.1, 1.8] as const;
+  const wz = zs * (f.hz - 0.12), wh = 1.0, gate = [gateX(f), 1.4] as const, iron = [-f.hx + 1.1, 1.8] as const;
   const start = museum ? -f.hx : iron[0] + iron[1] / 2;
   const runs: [number, number][] = [[start, gate[0] - gate[1] / 2], [gate[0] + gate[1] / 2, f.hx]];
   for (const [x0, x1] of runs) {

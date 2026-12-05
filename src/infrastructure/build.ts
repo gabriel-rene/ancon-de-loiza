@@ -24,13 +24,18 @@ export interface RoadStrip { surface: RoadSurface; geometry: THREE.BufferGeometr
 /** Spec 4a §5. */
 export const LIMITS = { drawCalls: 12, triangles: 40000 } as const;
 
+/** The station layout of one era, as buildInfrastructure lays it out. Pure and cheap (no geometry): the neighbours at the museum gate (2024) read it from here instead of building the infrastructure twice. */
+export function stationOf(i: Pick<InfraInput, 'infra' | 'pads' | 'bridgeWay' | 'dryAt'>): StationLayout {
+  const v = i.infra, east = i.pads[0], gone = v.bridge.value !== 'none' && !v.neighbourHouse.value;
+  return stationLayout(east, v.station.value, gone, upstreamSign(east, i.bridgeWay), i.dryAt);
+}
+
 /** All of one era's infrastructure: ≤ 7 merged meshes (one per material) plus ≤ 2 story-road strips. Pure. */
 export function buildInfrastructure(i: InfraInput): InfraOutput {
   const b = makeBuilders(), v = i.infra, [east, west] = i.pads;
   buildLanding(b, east, v.landing.value, 1);
   buildLanding(b, west, v.landing.value, 2);
-  const gone = v.bridge.value !== 'none' && !v.neighbourHouse.value;
-  const up = upstreamSign(east, i.bridgeWay), station = stationLayout(east, v.station.value, gone, up, i.dryAt);
+  const station = stationOf(i), up = station.up;
   buildStation(b, station, v.station.value, v.neighbourHouse.value, i.groundAt, 3);
   if (v.memorial.value) buildMemorial(b, memorialFootprint(east, up), 0, i.groundAt);
   const plan = bridgePlan(i.bridgeWay, v.bridge.value, i.waterAt, i.groundAt);

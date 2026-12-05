@@ -68,3 +68,21 @@ to the side (× `up`, so + is the upstream, bridge side).
 - Budget: the memorial is 944 triangles (wood 348, concrete 60, iron 424, glow 112). 2024 infrastructure: 5 draw
   calls (no new one), 9060 triangles (was 8116); LIMITS 12 / 40 000 unchanged. The eight old eras and 1821 build
   byte-identical geometry (buffer hashes before/after).
+
+## Task 7: the neighbours at the museum gate (2024)
+
+- The component is `src/community/NeighboursMesh.tsx`, not `Neighbours.tsx`: on a case-insensitive disk
+  `./Neighbours` resolves to `neighbours.ts` (the same trap as `BridgeTrafficMesh`).
+- The layout reaches the component without a second infrastructure build: `stationOf()` in `build.ts` is the one
+  `stationLayout` call, used by `buildInfrastructure` and by `NeighboursMesh` (pure, no geometry). `dryAtFor(place)`
+  and `BRIDGE_WAY_POINTS` are exported from `Infrastructure.tsx` so both use the same dry-ground test.
+- `neighbourSpots(house, zs, n, seed)` keeps the brief's signature: the street side is `zs` (= −up, as `casaCortijo`
+  takes it) and the gate is `gateX(house)` = `hx − 1.2`, now exported from `station.ts` and used by `casaCortijo`.
+- Layout: 1.2–4 m out from the footprint's street edge, ±3 m of the gate, ≥ 0.9 m apart (test floor 0.7 m). The
+  first eight are laid out in order and sliced, so a lower tier shows the same people in the same places. Figures 2
+  and 3 stand 1 m apart and face each other; figure 6 turns to figure 5; the rest face the wall near the gate (±0.35 rad).
+- Weight shift: `poseFigure` `'stand'` with the clock for breathing and head turns, plus a body turn of 0.03–0.06 rad
+  with a period of 5–8 s from each figure's `phase` (`WEIGHT_SHIFT`). Frozen: the clock stops, and after the first
+  write the batch is not touched again.
+- Looks: `dressFigure('modern', 2024 + i, i even)`; half women. Feet: `sampleField(near, near.height, x, z)`.
+- Nothing exists outside 2024: World mounts `NeighboursMesh` only for station `'museum'`, which only 2024 has (tested).

@@ -17,7 +17,9 @@ import { bridgeWay, eraRoads } from './roads';
 import { eraTown } from '../town/town';
 
 const G = geo as unknown as GeoBundle;
-const BRIDGE_WAY_POINTS = bridgeWay(G);
+export const BRIDGE_WAY_POINTS = bridgeWay(G);
+/** Dry ground for placing buildings: land at least 2 m from the shore. Shared with the neighbours, which re-read the station layout. */
+export const dryAtFor = (place: WorldFields) => (x: number, z: number) => waterAt(place, x, z) === WATER.LAND && sampleField(place, place.shore, x, z) >= 2;
 
 /**
  * Phase 4a: roads, landings, station and bridge for the current era. Geometry is built once per era and
@@ -33,7 +35,7 @@ export function Infrastructure({ near, era, castShadow, sun }: { near: WorldFiel
     infra: era.infrastructure, pads: landingPadsFor(bank), roads, bridgeWay: BRIDGE_WAY_POINTS,
     groundAt: (x, z) => sampleField(near, near.height, x, z),
     landAt: (x, z) => waterAt(place, x, z) === WATER.LAND,
-    dryAt: (x, z) => waterAt(place, x, z) === WATER.LAND && sampleField(place, place.shore, x, z) >= 2,
+    dryAt: dryAtFor(place),
     waterAt: (x, z) => waterAt(place, x, z),
   }), [era, bank, roads, near, place]);
   useEffect(() => () => { for (const g of Object.values(out.parts)) g?.dispose(); for (const r of out.roads) r.geometry.dispose(); }, [out]);

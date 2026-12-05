@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest';
-import { detectQuality, resolveQuality, stepDown } from './quality';
+import { detectQuality, QUALITY, resolveQuality, stepDown } from './quality';
 
 function device(o: { coarse: boolean; cores?: number; mem?: number }) {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('coarse') ? o.coarse : false }));
@@ -26,4 +26,8 @@ test('precedence: URL beats a hand pick beats Auto; dev flags turn the governor 
 });
 test('stepDown walks high → medium → low and stops', () => {
   expect(stepDown('high')).toBe('medium'); expect(stepDown('medium')).toBe('low'); expect(stepDown('low')).toBeNull();
+});
+
+test('the museum gate: 8 neighbours on high, 6 on medium, 4 on low', () => {
+  expect([QUALITY.high, QUALITY.medium, QUALITY.low].map((q) => q.community.neighbours)).toEqual([8, 6, 4]);
 });

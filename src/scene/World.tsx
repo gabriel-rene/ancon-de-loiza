@@ -13,6 +13,7 @@ import { Infrastructure } from '../infrastructure/Infrastructure';
 import { Town } from '../town/TownMeshes';
 import { BridgeTrafficMesh } from '../traffic/BridgeTrafficMesh';
 import { Fauna } from '../fauna/Fauna';
+import { NeighboursMesh } from '../community/NeighboursMesh';
 
 export function World() {
   const { near, far } = useWorldFields();
@@ -30,6 +31,7 @@ export function World() {
       <Infrastructure near={near} era={era} castShadow={q.shadowMap > 0} sun={sun} />
       <Town near={near} era={era} castShadow={q.shadowMap > 0} />
       <Fauna near={near} era={era} q={q} castShadow={q.shadowMap > 0} />
+      {era.infrastructure.station.value === 'museum' && <NeighboursMesh near={near} era={era} n={q.community.neighbours} />}
       {era.infrastructure.bridge.value === 'open' && <BridgeTrafficMesh near={near} era={era} n={q.traffic.bridgeCars} castShadow={q.shadowMap > 0} />}
       {showAncon && <Ancon near={near} era={era} q={q} frozen={frozen} castShadow={q.shadowMap > 0} />}
       <Water near={near} far={far} sun={sun} flow={era.river.flow.value} reflScale={q.reflScale} frozen={frozen} />
