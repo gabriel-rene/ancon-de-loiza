@@ -38,7 +38,7 @@ export function InfoPanel({ onClose }: { onClose: () => void }) {
               <p className="info-panel__text">{t(f.text)}</p>
               <p className="info-panel__meta">
                 {f.inferred && <span className="info-panel__inferred">{t(STRINGS.inferred)}</span>}
-                <span>{t(STRINGS.sources)}: </span>
+                {f.sources.length > 0 && <span>{t(STRINGS.sources)}: </span>}
                 {f.sources.map((id, j) => (
                   <span key={id}>{j > 0 && ' · '}<a href={SOURCES[id].url} target="_blank" rel="noreferrer">{SOURCES[id].title}</a></span>
                 ))}

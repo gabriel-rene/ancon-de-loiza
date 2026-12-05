@@ -8,9 +8,10 @@ const sourcedFields = (e: (typeof ERAS)[number]): Sourced<unknown>[] => [
   e.river.flow,
   ...(Object.values(e.vegetation) as Sourced<unknown>[]),
   ...(Object.values(e.landscape) as Sourced<unknown>[]),
-  // `memory` / `memorial` are plain flags: off (H, no source) in every era but 2024, so they carry no claim to source there.
-  ...(Object.entries(e.ancon).filter(([k]) => k !== 'memory').map(([, v]) => v) as Sourced<unknown>[]),
-  ...(Object.entries(e.infrastructure).filter(([k]) => k !== 'memorial').map(([, v]) => v) as Sourced<unknown>[]),
+  // `memory` / `memorial` are plain flags: off (H, no source) in every era but 2024, so the "off" ones carry no claim to source.
+  // Where they are on (2024), they are checked like every other field.
+  ...(Object.entries(e.ancon).filter(([k, v]) => !(k === 'memory' && (v as Sourced<unknown>).value === false)).map(([, v]) => v) as Sourced<unknown>[]),
+  ...(Object.entries(e.infrastructure).filter(([k, v]) => !(k === 'memorial' && (v as Sourced<unknown>).value === false)).map(([, v]) => v) as Sourced<unknown>[]),
   ...(Object.values(e.town) as Sourced<unknown>[]),
 ];
 
