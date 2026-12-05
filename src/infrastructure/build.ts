@@ -5,6 +5,7 @@ import type { LandingPad } from '../terrain/landingPads';
 import { bridgePlan, buildBridge } from './bridge';
 import type { DirtPatch } from './groundMask';
 import { buildLanding, landingDirt } from './landing';
+import { buildMemorial, memorialFootprint } from './memorial';
 import { finish, makeBuilders, triangleCount, type GroundAt, type InfraMaterialId } from './parts';
 import { buildRoadStrip } from './roadStrip';
 import type { EraRoads } from './roads';
@@ -29,8 +30,9 @@ export function buildInfrastructure(i: InfraInput): InfraOutput {
   buildLanding(b, east, v.landing.value, 1);
   buildLanding(b, west, v.landing.value, 2);
   const gone = v.bridge.value !== 'none' && !v.neighbourHouse.value;
-  const station = stationLayout(east, v.station.value, gone, upstreamSign(east, i.bridgeWay), i.dryAt);
+  const up = upstreamSign(east, i.bridgeWay), station = stationLayout(east, v.station.value, gone, up, i.dryAt);
   buildStation(b, station, v.station.value, v.neighbourHouse.value, i.groundAt, 3);
+  if (v.memorial.value) buildMemorial(b, memorialFootprint(east, up), 0, i.groundAt);
   const plan = bridgePlan(i.bridgeWay, v.bridge.value, i.waterAt, i.groundAt);
   if (plan) buildBridge(b, plan, v.bridge.value, i.groundAt);
   return {

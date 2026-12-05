@@ -43,3 +43,28 @@ to the side (× `up`, so + is the upstream, bridge side).
 - Coral re-checked in review round 1, close up at 18.5 h and at noon. `0xee8f7a` reads salmon-coral in golden
   light and salmon-pink at noon. `0xec876a` (less blue) was coral at noon but orange in golden light. Kept
   `0xee8f7a`, because golden hour is the main look.
+
+## Task 5: the memorial at the landing (2024)
+
+- Footprint: the brief's starting value `fp(p, 0.5, -up * 7, 2.2, 1.6)` → `fp(p, -2, -up * 8, 1.6, 2.2)`.
+  - Sizes swapped (ruling 1): the platform's long side (4.4 m) now runs along the bank, as in S19, so the car
+    (3.6 m) parks along it. At 3.2 m along the bank the car would not fit lengthwise.
+  - Downstream 7 → 8 m: with the long side along the bank, the near edge at 7 m was 4.8 m from the pad axis,
+    inside the pad (half-width 5). At 8 m the near edge is 5.8 m out: clear of the pad, and 2.5 m clear of the
+    2024 ferry's side (beam 6.6 m) and of its rope line (the bank posts stand on ±ropeZ, 4 m inland).
+  - Riverward 0.5 → −2 m: at a = 0.5 the whole platform stood on the grass, 2–3 m from the water
+    (`close-2024-dusk.png`). At a = −2 it spans a = −3.6 … −0.4 and reads as afloat at the water's edge; the
+    walkway runs from its inland edge 3 m up the bank (a = −0.4 … 2.6).
+  - Clear of the museum house, the yard items and the curb by > 0.5 m (tested for both `up` signs and in the
+    real 2024 layout).
+- Car: a closed black hatchback shell (body, shoulder, glass band, roof, four wheels with grey hubs, two red tail
+  lights); no plate, lettering, interior or figure. The glass band `0x36414c` reads dark navy at noon and catches
+  the low sun at 18.5 h.
+- The striped pole stands at the platform's inland edge beside the walkway and leans 12° inland, away from the car
+  (leaning riverward it would cut through the car). S19 does not fix its place (L).
+- Bulbs: 14 octahedra, radius 0.05 m, vertex colour `0xffe2a8`, on a sagging wire (0.55 m sag) between the two
+  dark posts on the river side. At 18.5 h they read as small warm-white dots, no bloom blobs; at noon as pale tan
+  dots. `setGlow` unchanged.
+- Budget: the memorial is 944 triangles (wood 348, concrete 60, iron 424, glow 112). 2024 infrastructure: 5 draw
+  calls (no new one), 9060 triangles (was 8116); LIMITS 12 / 40 000 unchanged. The eight old eras and 1821 build
+  byte-identical geometry (buffer hashes before/after).

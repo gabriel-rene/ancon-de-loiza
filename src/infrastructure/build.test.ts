@@ -6,10 +6,13 @@ import geo from '../data/geo/loiza.json';
 import type { GeoBundle } from '../data/geo/types';
 import { sampleField, WATER } from '../terrain/fields';
 import { landingPadsFor, placementFields } from '../terrain/placementFields';
+import { rectsOverlap } from '../town/layout';
 import { LANDING_CLEARING } from '../vegetation/masks';
 import { buildInfrastructure, drawCalls, LIMITS, triangles } from './build';
-import { corners } from './parts';
+import { MEMORIAL, memorialFootprint } from './memorial';
+import { corners, triangleCount } from './parts';
 import { bridgeWay, eraRoads } from './roads';
+import { upstreamSign } from './station';
 
 const G = geo as unknown as GeoBundle;
 const input = (e: (typeof ERAS)[number]) => {
@@ -47,6 +50,15 @@ describe('one era of infrastructure', () => {
       expect(Math.hypot(x - clear[0], z - clear[1])).toBeLessThanOrEqual(LANDING_CLEARING[0]);
       expect(i.dryAt(x, z)).toBe(true);
     }
+  });
+  test('2024: the memorial (its bulbs in the glow part) within LIMITS, clear of the station; no glow in 1986', () => {
+    const e = getEra('2024'), i = input(e), o = buildInfrastructure(i);
+    expect(triangleCount(o.parts.glow!)).toBeGreaterThanOrEqual(MEMORIAL.bulbs * 8);
+    expect(drawCalls(o)).toBeLessThanOrEqual(LIMITS.drawCalls);
+    expect(triangles(o)).toBeLessThanOrEqual(LIMITS.triangles);
+    const m = memorialFootprint(i.pads[0], upstreamSign(i.pads[0], i.bridgeWay)), s = o.station, y = s.yard!;
+    for (const fp of [s.house!, y.buren, y.vivero, y.container, y.curb]) expect(rectsOverlap(m, fp, 0.5)).toBe(false);
+    expect(buildInfrastructure(input(getEra('1986'))).parts.glow).toBeUndefined();
   });
   test('the museum house walls are painted lighter than the 1980s ones', () => {
     // Area-weighted mean luminance of the concrete triangles on the house's walls: centroid on the house footprint and
