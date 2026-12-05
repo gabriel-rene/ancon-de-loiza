@@ -25,6 +25,8 @@ export interface UrlState {
   lang?: Lang;
   /** ?fps=1: small on-screen fps readout (spec 7a §5). */
   fps: boolean;
+  /** ?sketch=0..1: pins the 1821 sketch amount (dev, tests; spec §6.3). Read only: never written back to the URL. */
+  sketch?: number;
 }
 
 export function parseUrlState(search: string): Partial<UrlState> {
@@ -52,6 +54,8 @@ export function parseUrlState(search: string): Partial<UrlState> {
   if (p.get('ancon') === '0') out.showAncon = false;
   if (p.get('perf') === '1') out.perf = true;
   if (p.get('fps') === '1') out.fps = true;
+  const sketch = num('sketch');
+  if (sketch !== undefined && Number.isFinite(sketch) && sketch >= 0 && sketch <= 1) out.sketch = sketch;
   const lang = p.get('lang');
   if (lang && (LANGS as string[]).includes(lang)) out.lang = lang as Lang;
   return out;

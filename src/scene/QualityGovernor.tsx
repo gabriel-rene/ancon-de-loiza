@@ -4,6 +4,7 @@ import { stepDown, type Quality, type QualityMode } from '../quality';
 import { QualityGovernor as Governor } from '../state/qualityGovernor';
 import { useStore } from '../state/store';
 import { eraDip, requestQuality } from '../ui/dipController';
+import { sketchClock } from './post/sketchClock';
 
 declare global {
   interface Window {
@@ -29,7 +30,8 @@ export function QualityGovernor() {
     if (mode !== 'auto' || !window.__ANCON_READY__) return;
     const fake = window.__ANCON_FAKE_FPS__;
     const frame = fake ? 1 / fake : dt;   // the hook replaces the hitch guard's dt too, or a slow software GPU would pause it forever
-    const paused = document.hidden || eraDip.busy() || frame > 0.5;
+    // The 1821 sketch opening (spec §6.3) is 5 s of extra cost: it must not push the visit down a tier.
+    const paused = document.hidden || eraDip.busy() || sketchClock.active || frame > 0.5;
     if (gov.tick(frame, 1, paused) !== 'down') return;
     const next = stepDown(useStore.getState().quality);
     if (next && requestQuality(next)) { steps.current++; window.__ANCON_QUALITY__ = { tier: quality, mode, steps: steps.current }; }

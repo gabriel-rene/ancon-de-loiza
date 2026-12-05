@@ -35,7 +35,7 @@ export function World() {
       {era.infrastructure.bridge.value === 'open' && <BridgeTrafficMesh near={near} era={era} n={q.traffic.bridgeCars} castShadow={q.shadowMap > 0} />}
       {showAncon && <Ancon near={near} era={era} q={q} frozen={frozen} castShadow={q.shadowMap > 0} />}
       <Water near={near} far={far} sun={sun} flow={era.river.flow.value} reflScale={q.reflScale} frozen={frozen} />
-      <Post sun={sun} ao={q.ao} />
+      <Post sun={sun} ao={q.ao} sketch={era.id === '1821'} sketchLines={q.sketchLines} />
     </>
   );
 }

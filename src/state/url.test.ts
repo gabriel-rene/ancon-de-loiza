@@ -75,3 +75,10 @@ test('?fps=1 turns on the fps readout and round-trips', () => {
   expect(parseUrlState('?fps=0').fps).toBeUndefined();
   expect(toSearch({ fps: true })).toContain('fps=1');
 });
+test('?sketch= pins the sketch amount: a finite number in [0, 1] only, and never written back (Review Focus 5)', () => {
+  expect(parseUrlState('?sketch=0.5').sketch).toBe(0.5); expect(parseUrlState('?sketch=1').sketch).toBe(1);
+  expect(parseUrlState('?sketch=0').sketch).toBe(0);
+  for (const bad of ['abc', '-1', '2', '', 'Infinity', 'NaN', '1e400']) expect(parseUrlState(`?sketch=${bad}`).sketch).toBeUndefined();
+  expect(parseUrlState('?era=1840&sketch=1')).toEqual({ eraId: '1840', sketch: 1 });
+  expect(toSearch({ sketch: 0.5, eraId: '1821' })).toBe('?era=1821');
+});

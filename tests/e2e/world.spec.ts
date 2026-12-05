@@ -159,3 +159,61 @@ test('2024 → 1975: the memory look stays in 2024; the 1975 ferry is solid agai
   expect(await memoryLike()).toBe(0);
   expect(errors).toEqual([]);
 });
+
+/**
+ * Screenshots compared in the page (no image deps), over the scene above the UI band (title card and timeline sit over
+ * the bottom quarter): each shot's mean luma (0..255) and HSV saturation (0..1), and each shot's difference from the first
+ * (mean per channel, and the share of channels off by more than 8).
+ */
+type Shot = { luma: number; sat: number; diff: number; big: number };
+const measure = (page: import('@playwright/test').Page, shots: Buffer[]): Promise<Shot[]> => page.evaluate(async (b64s) => {
+  const px: Uint8ClampedArray[] = [];
+  for (const b64 of b64s) {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d')!;
+    g.drawImage(bmp, 0, 0);
+    px.push(g.getImageData(0, 0, bmp.width, Math.round(bmp.height * 0.7)).data);
+  }
+  return px.map((p) => {
+    let luma = 0, sat = 0, diff = 0, big = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      const r = p[i], gr = p[i + 1], b = p[i + 2];
+      luma += 0.2126 * r + 0.7152 * gr + 0.0722 * b; const mx = Math.max(r, gr, b); sat += mx ? (mx - Math.min(r, gr, b)) / mx : 0;
+      for (let k = 0; k < 3; k++) { const d = Math.abs(p[i + k] - px[0][i + k]); diff += d; if (d > 8) big++; }
+    }
+    const n = p.length / 4;
+    return { luma: luma / n, sat: sat / n, diff: diff / (3 * n), big: big / (3 * n) };
+  });
+}, shots.map((s) => s.toString('base64')));
+
+test('1821 sketch: ?sketch=1, 0.5 and none render differently; ink and paper are brighter and paler than colour', async ({ page }) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const shots: Buffer[] = [];
+  for (const pin of ['&sketch=1', '&sketch=0.5', '']) {
+    await page.goto(`?era=1821&cam=shore&c=95&freeze=1&q=medium${pin}`);
+    await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
+    shots.push(await page.screenshot());
+  }
+  const [one, half, none] = await measure(page, shots);
+  expect(one.luma).toBeGreaterThan(none.luma + 10);   // warm paper over the golden-hour scene
+  expect(one.sat).toBeLessThan(none.sat);
+  expect(half.diff).toBeGreaterThan(5); expect(none.diff).toBeGreaterThan(5);   // three different pictures
+  expect(Math.abs(half.luma - none.luma)).toBeGreaterThan(5);
+  expect(errors).toEqual([]);
+});
+
+test('outside 1821 the sketch does not exist: ?era=1840&sketch=1 renders like ?era=1840', async ({ page }) => {
+  const shots: Buffer[] = [];
+  for (const pin of ['&sketch=1', '']) {
+    await page.goto(`?era=1840&cam=shore&c=95&freeze=1&q=medium${pin}`);
+    await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
+    shots.push(await page.screenshot());
+  }
+  // Film grain (Noise) is time-based, so frames differ by a code value or two; the sketch would move every pixel.
+  const [, b] = await measure(page, shots);
+  expect(b.diff).toBeLessThan(1);
+  expect(b.big).toBeLessThan(0.001);
+});

@@ -118,3 +118,54 @@ to the side (× `up`, so + is the upstream, bridge side).
 - Silence and birds: `ferryEvents` returns nothing for `memory`; `FaunaWorld.quiet` stops the flush (so no flap).
 - Perf (Mac dev server, DPR 2, 8 s): 1975 Ride high 102.4 → 102.7 fps, Shore medium 181.4 → 184.0 fps (before →
   after: noise). 2024 Ride high 97.4, Shore medium 178.8, Ride low 451 fps.
+
+## Task 9: the sketch opening (1821)
+
+- **postprocessing sorts effects inside an EffectPass.** In postprocessing 6.39.5, `EffectPass.setEffects` runs
+  `this.effects = effects.sort((a, b) => b.attributes - a.attributes)` (node_modules/postprocessing/build/index.js:15580).
+  That is a stable, descending sort: CONVOLUTION (2), then DEPTH (1), then 0. `@react-three/postprocessing` merges our
+  whole chain into one EffectPass, so the real order there is SMAA, HeightFog, Bloom, Grade, ToneMapping, Vignette,
+  Noise. SMAA runs first because it is a convolution effect; the JSX order does not show this. A DEPTH-reading
+  SketchEffect would run before Bloom and ToneMapping wherever it sits in the JSX: bloom glow lands on the paper and
+  the paper gets tone-mapped.
+- **Ruling (controller): option A for the lines variant.** With `sketchLines`, the effect lives in its own pass
+  (`<EffectGroup>`). The 1821 chain is `[Fog, Bloom, Grade, ToneMapping] | [Sketch] | [SMAA, Vignette, Noise]`.
+  We ruled out luma-only lines (noisy on foliage, no silhouettes) and binding the depth texture by hand (relies on
+  postprocessing internals).
+- **Without lines, no extra pass.** The variant declares no attribute (NONE) and its `mainImage` takes no depth, so it
+  stays in the merged pass at the brief's place. Live list at `?era=1821&q=low`:
+  `EffectPass[SMAA, HeightFog, Bloom, Grade, ToneMapping, Sketch, Vignette, Noise]`.
+- **Idle cost.** Once the amount reaches 0 (no `?sketch` pin), the driver sets `enabled = false` on the sketch's own
+  pass, and the composer skips it. Disabled and enabled-at-0 frames are identical (mean difference 0.257 of 255,
+  max 2: the film-grain floor, the same as two disabled runs). Settled 1821 on High or Medium pays only for the split
+  (Fog…ToneMapping and SMAA…Noise in two passes instead of one). On Low it pays one uniform branch.
+- **Tier defaults (controller ruling, replaces the brief's "true on all three"):** `sketchLines` is high `true`,
+  medium `true`, low `false`. We cannot measure the two extra passes on a phone here, and Low is where weak phones
+  land. If this is wrong, Low devices get paper and wash with no ink lines. The user checks Medium on an iPhone.
+- **Settled 1821 vs before.** SMAA now runs after tone mapping instead of first in the merged pass. Against the base
+  commit (`?era=1821&cam=ride&c=95&freeze=1&q=medium`), only edge pixels change (1.1 % of the scene > 8/255). The
+  palm fronds and trunks are, if anything, a touch cleaner: before, they had faint light fringes from SMAA blending
+  the raw pre-fog input. A visitor would not notice. The old eras are not reordered.
+- **Timing:** `SKETCH = { hold: 0.6, fade: 4.4 }`, smoothstep. The clock waits at 1 while `eraDip.opacity() > 0` or
+  before `__ANCON_READY__`. The driver clamps dt to 0.1 s so a long first frame cannot skip the hold.
+- **Shader constants (tuned on Shore and Ride at medium):**
+  - Paper is the brief's `(0.93, 0.88, 0.76)`, taken as a display (sRGB) colour and converted to linear, so it shows as
+    that colour. Grain is ±3.5 % from one hash12 on 2 px cells (no sin, no texture).
+  - Ink is sRGB `(0.24, 0.15, 0.08)` (dark brown) at 0.85 opacity.
+  - Depth edges lead: a 4-tap cross Laplacian of 1/z, relative to the centre 1/z, smoothstep 0.06 → 0.25. 1/z is
+    linear across a plane on screen, so the water and the ground at grazing angles stay clean while silhouettes and
+    folds ink.
+  - Brightness edges are a light second voice: `fwidth(luma) / (luma + 0.06)`, smoothstep 0.4 → 1.0, weight 0.3,
+    no taps.
+  - Distance: depth lines fade to 0.3 and brightness lines to 0 between 150 and 600 m. The first tuning (0.04–0.12,
+    luma weight 0.6, no luma fade) turned the far tree line into dense dark speckle, which read as an edge filter, not
+    a hand.
+  - Line offset 1 px. Wash darks are ×0.74 with lines and ×0.5 without (the wash carries the drawing alone on Low).
+  - Order of colour: paper → a pale wash (half-saturated scene mixed 50 % with paper) → the scene. Ink lifts last
+    (smoothstep 0.1 → 0.55 of the amount), so the middle of the fade is "ink + pale colour" as in spec §6.3.
+- **Taps per pixel:** lines: 0 extra colour taps (the pass's own read), 4 depth taps (the centre depth is shared).
+  No lines: 0 extra taps. At amount 0 there is an early return on the uniform (and the lines pass is disabled).
+- **fps (headless Mac prod preview, DPR 2, frozen, 6 s; relative signal only):** Medium Ride 1821 settled 144.6 fps,
+  with the sketch pinned at 1 140.3 (+0.2 ms); Shore 159.4 → 140.3 (+0.9 ms). Low Ride 402.8 → 429.6 and Shore
+  441.3 → 434.7 (noise; no extra pass on Low). 1840 Ride for reference: Medium 151.8, Low 400.6. No GPU leak over
+  repeated ten-era cycles on Medium (the lines pass) or Low (the merged wash).

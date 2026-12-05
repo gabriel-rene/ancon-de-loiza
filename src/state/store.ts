@@ -26,6 +26,8 @@ interface AppState {
   qualityMode: QualityMode; setQualityMode: (m: QualityMode) => void;
   /** ?fps=1: on-screen fps readout (spec 7a §5). */
   fps: boolean;
+  /** ?sketch=0..1: pins the 1821 sketch amount (dev, tests); undefined = the opening's own clock. */
+  sketch: number | undefined;
   setEra: (id: EraId) => void; setTime: (t: number) => void; setCamera: (c: CameraPreset) => void; setQuality: (q: Quality) => void;
   setCrossingSpeed: (v: number) => void; setLang: (l: Lang) => void;
 }
@@ -44,7 +46,7 @@ export const defaultTime = (eraId: EraId) => goldenHourAST(getEra(eraId).date);
 export const shiftTime = (t: number, from: EraId, to: EraId) => Math.min(24, Math.max(0, defaultTime(to) + (t - defaultTime(from))));
 
 export const useStore = create<AppState>((set) => ({
-  eraId: DEFAULT_ERA, timeOfDay: defaultTime(fromUrl.eraId ?? DEFAULT_ERA), camera: 'ride', quality: startQuality.quality, qualityMode: startQuality.mode, fps: false, debug: false, frozen: false, debugView: undefined,
+  eraId: DEFAULT_ERA, timeOfDay: defaultTime(fromUrl.eraId ?? DEFAULT_ERA), camera: 'ride', quality: startQuality.quality, qualityMode: startQuality.mode, fps: false, sketch: undefined, debug: false, frozen: false, debugView: undefined,
   crossingStart: null, crossingSpeed: 1, showAncon: true, perf: false, lang: detectLang(typeof navigator !== 'undefined' ? navigator.language : undefined),
   offFront: false, recenterSeq: 0, lookStep: null, lookSeq: 0, sceneFailed: false, soundOn: loadSoundPref(),
   ...fromUrl,

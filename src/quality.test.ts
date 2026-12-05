@@ -31,3 +31,9 @@ test('stepDown walks high → medium → low and stops', () => {
 test('the museum gate: 8 neighbours on high, 6 on medium, 4 on low', () => {
   expect([QUALITY.high, QUALITY.medium, QUALITY.low].map((q) => q.community.neighbours)).toEqual([8, 6, 4]);
 });
+
+test('the 1821 sketch: every tier says whether it draws ink lines', () => {
+  expect([QUALITY.high, QUALITY.medium, QUALITY.low].every((q) => typeof q.sketchLines === 'boolean')).toBe(true);
+  // Task 9 ruling: Low (where weak phones land) gets the paper wash and the fade without ink lines (no extra pass).
+  expect([QUALITY.high, QUALITY.medium, QUALITY.low].map((q) => q.sketchLines)).toEqual([true, true, false]);
+});
