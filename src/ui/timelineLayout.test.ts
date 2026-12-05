@@ -11,7 +11,7 @@ test('year → fraction is linear between the padded ends', () => {
 test('the eras are in order and 1840→1900 is much longer than 1984→1986', () => {
   const f = ERA_IDS.map((id) => yearFrac(Number(id)));
   for (let i = 1; i < f.length; i++) expect(f[i]).toBeGreaterThan(f[i - 1]);
-  expect((f[1] - f[0]) / (f[7] - f[6])).toBeCloseTo(30, 6);
+  expect((f[2] - f[1]) / (f[8] - f[7])).toBeCloseTo(30, 6);
 });
 
 const W = 880, xs = ERA_IDS.map((id) => yearFrac(Number(id)) * W);
@@ -32,7 +32,7 @@ test('narrow labels fit one row, in order, without overlap, each as near its mar
 });
 test('wide labels that do not fit one row go in two rows (even / odd), still without overlap', () => {
   const ws = xs.map(() => 140), slots = layoutLabels(xs, ws, W);
-  expect(slots.map((s) => s.row)).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
+  expect(slots.map((s) => s.row)).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
   noOverlap(slots, ws, TIMELINE.gap);
 });
 test('zero widths (not measured yet) centre every label on its mark', () => {
@@ -42,5 +42,5 @@ test('zero widths (not measured yet) centre every label on its mark', () => {
 test('nearestIndex snaps to the closest mark', () => {
   expect(nearestIndex(-50, xs)).toBe(0);
   expect(nearestIndex(xs[3] + 1, xs)).toBe(3);
-  expect(nearestIndex(W + 50, xs)).toBe(7);
+  expect(nearestIndex(xs[9] + 50, xs)).toBe(9);
 });

@@ -8,7 +8,7 @@ import { buildStation, stationLayout, upstreamSign } from './station';
 import { rectsOverlap } from '../town/layout';
 
 const pad: LandingPad = { side: 'east', shore: [0, 0], inland: [1, 0], lateral: [0, 1], hInland: 1.2, shoreY: PAD.shoreY };
-const LOOKS: StationLook[] = ['shelter', 'woodThatch', 'woodZinc', 'concrete', 'concreteCanopy'];
+const LOOKS: StationLook[] = ['none', 'shelter', 'woodThatch', 'woodZinc', 'concrete', 'concreteCanopy', 'museum'];
 const dry = () => true, flat = () => 1;
 const all = (l: ReturnType<typeof stationLayout>) => [l.house, l.bar, l.canopy, l.shelter, l.neighbour].filter(Boolean) as Footprint[];
 
@@ -19,6 +19,11 @@ describe('station layout', () => {
     expect(l('woodZinc').house).not.toBeNull(); expect(l('woodZinc').bar).toBeNull();
     expect(l('concrete').bar).not.toBeNull(); expect(l('concrete').canopy).toBeNull();
     expect(l('concreteCanopy').bar).not.toBeNull(); expect(l('concreteCanopy').canopy).not.toBeNull();
+    const none = l('none'), mus = l('museum');
+    expect([none.house, none.bar, none.canopy, none.shelter]).toEqual([null, null, null, null]);
+    expect(none.dirt).toEqual([]);
+    expect(mus.house).not.toBeNull(); expect([mus.bar, mus.canopy, mus.shelter]).toEqual([null, null, null]);
+    expect(mus.dirt.length).toBeGreaterThan(0);
   });
   test('everything stands inside the plant-free landing clearing, off the pad', () => {
     const [cx, cz] = padPoint(pad, CLEAR_INLAND, 0);

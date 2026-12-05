@@ -7,6 +7,8 @@ test('parses known params and ignores junk', () => {
   });
 });
 test('rejects invalid values', () => {
+  expect(parseUrlState('?era=1821').eraId).toBe('1821'); expect(parseUrlState('?era=2024').eraId).toBe('2024');
+  expect(parseUrlState('?era=2025').eraId).toBeUndefined(); expect(parseUrlState('?era=1975').eraId).toBe('1975');
   expect(parseUrlState('?era=1999&t=99&cam=moon&q=ultra')).toEqual({});
 });
 test('round-trips', () => {

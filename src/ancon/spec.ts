@@ -5,6 +5,8 @@ export interface VesselSpec {
   kind: VesselKind; length: number; beam: number; freeboard: number; cars: number; propulsion: Propulsion;
   crew: number; helmsman: boolean; anconera: boolean; shoreRope: boolean; passengers: number; clothing: ClothingStyle;
   moored: boolean;
+  /** 2024: a remembered ferry, drawn golden and ghostlike (= era.ancon.memory). */
+  memory: boolean;
   /** This era's crossing phase lengths (4c: longer dock stops where the load needs them, src/traffic/schedule.ts). */
   timings: CrossingTimings;
 }
@@ -37,7 +39,7 @@ export function vesselSpec(era: Era, timings: CrossingTimings = CROSSING_TIMINGS
     kind: a.kind.value, length: a.length.value, beam: a.beam.value, freeboard: a.freeboard.value, cars: a.cars.value,
     propulsion: a.propulsion.value, crew: a.crew.value, helmsman: a.helmsman.value, anconera: a.anconera.value,
     shoreRope: a.shoreRope.value, passengers: a.passengers.value, clothing: a.clothing.value,
-    moored: a.propulsion.value === 'moored', timings,
+    moored: a.propulsion.value === 'moored', memory: a.memory.value, timings,
   };
 }
 

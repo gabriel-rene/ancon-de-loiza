@@ -56,13 +56,15 @@ export function upstreamSign(pad: LandingPad, bridge: readonly XZ[]): 1 | -1 {
 }
 
 export function stationLayout(p: LandingPad, look: StationLook, neighbourGone: boolean, up: 1 | -1, dryAt: (x: number, z: number) => boolean): StationLayout {
-  const down = -up as 1 | -1, concrete = look === 'concrete' || look === 'concreteCanopy';
+  // `museum` keeps the concrete house footprint and the street dirt, without the bar or the canopy (2024).
+  const down = -up as 1 | -1, concrete = look === 'concrete' || look === 'concreteCanopy' || look === 'museum';
   let house: Footprint | null = null, bar: Footprint | null = null, shelter: Footprint | null = null;
-  if (look === 'shelter') [shelter] = fitInland(p, [fp(p, 9, down * 8, 2, 1.5)], dryAt);
+  if (look === 'none') { /* 1821: no station */ }
+  else if (look === 'shelter') [shelter] = fitInland(p, [fp(p, 9, down * 8, 2, 1.5)], dryAt);
   // The concrete house's footprint takes in its front yard, on the ramp side: the house faces the street that
   // runs down past it to the ramp (photo 4), leaving that street's width between the yard wall and the canopy.
   else [house] = fitInland(p, [concrete ? fp(p, 11.5, up * 15.6, 3.5, 3 + YARD / 2 + 0.1) : fp(p, 11.5, up * 14.8, 3.5, 3)], dryAt);
-  if (concrete) [bar] = fitInland(p, [fp(p, 7, down * 14.3, 3, 6.7)], dryAt);
+  if (look === 'concrete' || look === 'concreteCanopy') [bar] = fitInland(p, [fp(p, 7, down * 14.3, 3, 6.7)], dryAt);
   // Its river-side posts stand beside the shore view's eye (a ≈ 14), not in front of it (views.ts).
   const canopy = look === 'concreteCanopy' ? fp(p, 15, 0, 4, 6.6) : null;
   const [neighbour] = fitInland(p, [fp(p, 3.5, up * 16.5, 3.5, 2.5)], dryAt);
@@ -325,7 +327,7 @@ function shelter(b: B, f: Footprint, g: GroundAt) {
 export function buildStation(b: B, lay: StationLayout, look: StationLook, neighbour: boolean, g: GroundAt, seed: number) {
   const r = cellRng(seed, 3, 5501);
   if (lay.shelter) shelter(b, lay.shelter, g);
-  if (lay.house && (look === 'concrete' || look === 'concreteCanopy')) casaCortijo(b, lay.house, g, (-lay.up) as 1 | -1);
+  if (lay.house && (look === 'concrete' || look === 'concreteCanopy' || look === 'museum')) casaCortijo(b, lay.house, g, (-lay.up) as 1 | -1);
   else if (lay.house) woodHouse(b, lay.house, g, look === 'woodThatch' ? WOOD.base.getHex() : PAINT.teal, look === 'woodThatch' ? 'thatch' : 'zinc', r);
   if (lay.bar) bar(b, lay.bar, g, lay.up, !lay.canopy);
   if (lay.canopy) canopy(b, lay.canopy, g);

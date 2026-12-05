@@ -67,7 +67,7 @@
       /* load-card:boot */
       // Must match ERA_IDS and DEFAULT_ERA in src/data/eras.ts / src/state/store.ts and detectLang in src/i18n/text.ts (src/ui/loadCard.test.ts).
       function anconLoadCard(search, navLang) {
-        var eras = ['1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986'];
+        var eras = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024'];
         var p = new URLSearchParams(search), era = p.get('era'), lang = p.get('lang');
         if (lang !== 'es' && lang !== 'en') lang = (navLang || '').toLowerCase().indexOf('en') === 0 ? 'en' : 'es';
         return { year: eras.indexOf(era) >= 0 ? era : '1975', lang: lang };

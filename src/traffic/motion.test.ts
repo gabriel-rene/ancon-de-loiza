@@ -12,7 +12,7 @@ import { planLeg } from './schedule';
 import { travelOf } from './plan';
 import { deckHeight, envFor, obbOf, obbOverlap, poseFor } from './testing';
 
-const ERAS_WITH_LOAD: EraId[] = ['1840', '1900', '1925', '1935', '1959', '1975', '1984'];
+const ERAS_WITH_LOAD: EraId[] = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984'];
 
 describe('moverFrame', () => {
   test('no teleports: consecutive samples move at most vmax·dt (+ deck heave)', () => {

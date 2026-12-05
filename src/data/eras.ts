@@ -3,7 +3,7 @@ import type { SpeciesId } from '../vegetation/types';
 
 export type Confidence = 'H' | 'M' | 'L';
 export interface Sourced<T> { value: T; sources: string[]; confidence: Confidence; inferred?: boolean }
-export type EraId = '1840' | '1900' | '1925' | '1935' | '1959' | '1975' | '1984' | '1986';
+export type EraId = '1821' | '1840' | '1900' | '1925' | '1935' | '1959' | '1975' | '1984' | '1986' | '2024';
 
 export type VesselKind = 'timberBarge' | 'plankPlatform' | 'woodPlatform' | 'steelPontoon';
 export type Propulsion = 'poles' | 'ropes' | 'moored';
@@ -21,12 +21,17 @@ export interface Landscape {
 
 export type RoadSurface = 'sand' | 'gravel' | 'asphalt';
 export type LandingLook = 'bank' | 'timber' | 'concrete';
-/** `concreteCanopy` = `concrete` plus the steel canopy over the ramp, the sign moved onto it (1980s photos). */
-export type StationLook = 'shelter' | 'woodThatch' | 'woodZinc' | 'concrete' | 'concreteCanopy';
+/**
+ * `concreteCanopy` = `concrete` plus the steel canopy over the ramp, the sign moved onto it (1980s photos).
+ * `none` = no station at all (1821); `museum` = the Casa Museo Cortijo alone, no bar or canopy (2024).
+ */
+export type StationLook = 'none' | 'shelter' | 'woodThatch' | 'woodZinc' | 'concrete' | 'concreteCanopy' | 'museum';
 export type BridgeState = 'none' | 'building' | 'open';
 export interface Infrastructure {
   roadSurface: Sourced<RoadSurface>; landing: Sourced<LandingLook>; station: Sourced<StationLook>;
   neighbourHouse: Sourced<boolean>; bridge: Sourced<BridgeState>;
+  /** 2024: a memorial at the old landing (story chapter, spec §7.2). */
+  memorial: Sourced<boolean>;
 }
 
 /** Phase 4c vehicles (spec 4c §3). Models are inferred period types (L), sized for the 4.4 m deck slots. */
@@ -75,6 +80,8 @@ export interface AnconEra {
   clothing: Sourced<ClothingStyle>;
   /** Phase 4c: the vehicles, carts and animals each leg carries (cycled by leg). [] = none. */
   load: Sourced<LegRule[]>;
+  /** 2024: the ferry is a remembered one, not a real one (the golden "memory ferry", spec §6.2). */
+  memory: Sourced<boolean>;
 }
 
 export interface Era {
@@ -83,6 +90,8 @@ export interface Era {
   years: Bilingual;
   /** Representative calendar date (for sun position). */
   date: string;
+  /** A line shown under the era's label (2024: the ferry is a memory). */
+  note?: Bilingual;
   summary: Sourced<string>;
   river: {
     /** Metres added to every river bank (pre-dam river was fuller). */
@@ -132,6 +141,7 @@ const veg = (coconut: Sourced<number>, casuarina: Sourced<number>, almendro: Sou
 // bank-vegetation photo); S19 ("2 Ancón de Loíza.jpg") is the spit/low-scrub photo and does not show
 // casuarina, so it is dropped from these era citations (inferred: true, confidence kept at M).
 const VEG = {
+  '1821': veg(s(0.3, ['S23'], 'L', true), s(0, ['S28'], 'L', true), ALMOND_EARLY(0.2)),
   '1840': veg(s(0.35, ['S23'], 'L', true), s(0, ['S28'], 'L', true), ALMOND_EARLY(0.25)),
   '1900': veg(s(0.6, ['S23'], 'M', true), s(0.05, ['S28'], 'L', true), ALMOND_EARLY(0.4)),
   '1925': veg(s(0.9, ['S23'], 'L', true), s(0.55, ['S22', 'S28'], 'L', true), ALMOND),
@@ -140,6 +150,7 @@ const VEG = {
   '1975': veg(s(1.0, ['S23'], 'L', true), s(1.0, ['S22', 'S28', 'S19b'], 'M', true), ALMOND),
   '1984': veg(s(0.95, ['S23'], 'L', true), s(1.0, ['S22', 'S28', 'S19b'], 'M', true), ALMOND),
   '1986': veg(s(0.95, ['S23'], 'L', true), s(1.0, ['S22', 'S28', 'S19b'], 'M', true), ALMOND),
+  '2024': veg(s(0.95, ['S23'], 'L', true), s(1.0, ['S22', 'S28', 'S19b'], 'M', true), ALMOND),
 } satisfies Record<EraId, ReturnType<typeof veg>>;
 
 // Cane on the Iturregui estates, whose cane land reached Carolina; the ancón carried their cane
@@ -152,6 +163,7 @@ const cane = (v: number, c: Confidence = 'L') => s(v, v > 0 ? ['S1'] : ['S1', 'S
 const farm = (v: number) => s(v, ['S23'], 'L', true);
 const age = (v: number) => s(v, ['S23'], 'L', true);
 const LAND = {
+  '1821': { cane: cane(0.4), plantation: farm(0), palmAge: age(1) },
   '1840': { cane: cane(0.6), plantation: farm(0), palmAge: age(1) },
   '1900': { cane: cane(1, 'M'), plantation: farm(1), palmAge: age(0) },
   '1925': { cane: cane(0.3), plantation: farm(1), palmAge: age(0.5) },
@@ -160,6 +172,7 @@ const LAND = {
   '1975': { cane: cane(0), plantation: farm(0.85), palmAge: age(1) },
   '1984': { cane: cane(0), plantation: farm(0.85), palmAge: age(1) },
   '1986': { cane: cane(0), plantation: farm(0.85), palmAge: age(1) },
+  '2024': { cane: cane(0), plantation: farm(0.85), palmAge: age(1) },
 } satisfies Record<EraId, Landscape>;
 
 // Clothing: research §7 is general Puerto Rican dress by period, [INFERRED] (L) — no ancón-specific source.
@@ -171,6 +184,7 @@ const NO = (src: string[]) => s(false, src, 'H');
 // Every model and the leg cycles are inferred.
 const leg = (r: Partial<LegRule>): LegRule => ({ cars: 0, fixed: [], pool: [], bicycles: 0, ...r });
 const LOAD = {
+  '1821': s([leg({}), leg({ animal: 'horse' })], ['S3'], 'L', true),
   '1840': s([leg({ animal: 'oxCart' }), leg({ animal: 'horse' })], ['S3'], 'L', true),
   '1900': s([leg({ animal: 'caneCart' }), leg({})], ['S1'], 'L', true),
   // L (fact check 2026-09-29): the [S4] "1 car or ox cart plus people and horses" caption could not be found.
@@ -185,43 +199,58 @@ const LOAD = {
   // the station in the 1980s, none on board).
   '1984': s([leg({ cars: 8, pool: ['sedan80', 'compact80'], bicycles: 2 })], ['S1', 'S4'], 'M', true),
   '1986': s<LegRule[]>([], ['S1', 'S4'], 'H'),
+  '2024': s<LegRule[]>([], [], 'L', true),
 } satisfies Record<EraId, Sourced<LegRule[]>>;
+const NOT_MEMORY = s(false, [], 'H');
+const NOT_MEMORIAL = s(false, [], 'H');
 const ANCON = {
+  // 1821 (Plée's drawing [S3]): one small timber craft with a single pole, no helmsman, no shore rope.
+  '1821': { kind: s<VesselKind>('timberBarge', ['S3'], 'M'), length: s(7, ['S3'], 'L', true), beam: s(2.8, ['S3'], 'L', true),
+    freeboard: s(0.15, [], 'L', true), cars: s(0, ['S3'], 'L', true), propulsion: s<Propulsion>('poles', ['S3'], 'M'),
+    crew: s(1, ['S3'], 'L', true), helmsman: s(false, ['S3'], 'L', true), anconera: NO(['S11']),
+    shoreRope: s(false, ['S3'], 'L', true), passengers: s(2, ['S3'], 'L', true), clothing: WEAR('colonial'), load: LOAD['1821'],
+    memory: NOT_MEMORY },
   '1840': { kind: s<VesselKind>('timberBarge', ['S3'], 'M'), length: s(8, ['S3'], 'L', true), beam: s(3, ['S3'], 'L', true),
     freeboard: s(0.15, [], 'L', true), cars: s(0, ['S3'], 'L', true), propulsion: s<Propulsion>('poles', ['S3'], 'M'),
     crew: s(2, ['S3'], 'L', true), helmsman: s(true, ['S1'], 'L', true), anconera: NO(['S11']),
-    shoreRope: s(true, ['S3'], 'M'), passengers: s(3, ['S3'], 'L', true), clothing: WEAR('colonial'), load: LOAD['1840'] },
+    shoreRope: s(true, ['S3'], 'M'), passengers: s(3, ['S3'], 'L', true), clothing: WEAR('colonial'), load: LOAD['1840'], memory: NOT_MEMORY },
   '1900': { kind: s<VesselKind>('timberBarge', ['S3'], 'M'), length: s(8.5, ['S3'], 'L', true), beam: s(3.2, ['S3'], 'L', true),
     freeboard: s(0.15, [], 'L', true), cars: s(0, ['S1'], 'L', true), propulsion: s<Propulsion>('poles', ['S1', 'S3'], 'M'),
     crew: s(2, ['S1'], 'L', true), helmsman: s(true, ['S1'], 'L', true), anconera: NO(['S11']),
-    shoreRope: s(false, ['S3'], 'L', true), passengers: s(5, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1900'] },
+    shoreRope: s(false, ['S3'], 'L', true), passengers: s(5, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1900'], memory: NOT_MEMORY },
   '1925': { kind: s<VesselKind>('plankPlatform', ['S1', 'S4'], 'H'), length: s(7, ['S4'], 'L', true), beam: s(3.2, ['S4'], 'L', true),
     freeboard: s(0.35, [], 'L', true), cars: s(1, ['S4'], 'H'), propulsion: s<Propulsion>('poles', ['S1', 'S4'], 'H'),
     crew: s(1, ['S1'], 'H'), helmsman: s(true, ['S1'], 'H'), anconera: NO(['S11']),
-    shoreRope: s(false, ['S1'], 'M'), passengers: s(3, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1925'] },
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(3, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1925'], memory: NOT_MEMORY },
   '1935': { kind: s<VesselKind>('woodPlatform', ['S1', 'S4'], 'H'), length: s(7.5, ['S4'], 'L', true), beam: s(3.2, ['S4'], 'L', true),
     freeboard: s(0.45, [], 'L', true), cars: s(1, ['S4'], 'H'), propulsion: s<Propulsion>('ropes', ['S1', 'S4'], 'H'),
     crew: s(2, ['S1'], 'H'), helmsman: s(false, ['S1'], 'M', true), anconera: NO(['S11']),
-    shoreRope: s(false, ['S1'], 'M'), passengers: s(3, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1935'] },
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(3, ['S1'], 'L', true), clothing: WEAR('earlyCentury'), load: LOAD['1935'], memory: NOT_MEMORY },
   // spec §13 lists 1 → 2 → 4 → 6 but has three wooden-platform eras; 1959 takes 4 (upper end of the 1950s
   // "2–4 cars incl. público" row), the builder supports 2 as well. (Accepted, preflight F14: research §9
   // gives 1950s "~2–4 cars", so 1935 = 1, 1959 = 4, 1975 = 6.)
   '1959': { kind: s<VesselKind>('woodPlatform', ['S1'], 'H'), length: s(12.5, ['S1'], 'L', true), beam: s(6.2, ['S1'], 'L', true),
     freeboard: s(0.45, [], 'L', true), cars: s(4, ['S1'], 'M', true), propulsion: s<Propulsion>('ropes', ['S1'], 'H'),
     crew: s(3, ['S1'], 'H'), helmsman: s(false, ['S1'], 'M', true), anconera: NO(['S11']),
-    shoreRope: s(false, ['S1'], 'M'), passengers: s(4, ['S1', 'S4'], 'L', true), clothing: WEAR('midCentury'), load: LOAD['1959'] },
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(4, ['S1', 'S4'], 'L', true), clothing: WEAR('midCentury'), load: LOAD['1959'], memory: NOT_MEMORY },
   '1975': { kind: s<VesselKind>('woodPlatform', ['S1'], 'H'), length: s(17, ['S1'], 'L', true), beam: s(6.6, ['S1'], 'L', true),
     freeboard: s(0.5, [], 'L', true), cars: s(6, ['S1'], 'H'), propulsion: s<Propulsion>('ropes', ['S1'], 'H'),
     crew: s(3, ['S1'], 'H'), helmsman: s(false, ['S1'], 'M', true), anconera: NO(['S11']),
-    shoreRope: s(false, ['S1'], 'M'), passengers: s(7, ['S1'], 'M', true), clothing: WEAR('modern'), load: LOAD['1975'] },
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(7, ['S1'], 'M', true), clothing: WEAR('modern'), load: LOAD['1975'], memory: NOT_MEMORY },
   '1984': { kind: s<VesselKind>('steelPontoon', ['S1', 'S4'], 'H'), length: s(20, ['S1', 'S4'], 'M', true), beam: s(7.5, ['S1', 'S4'], 'M', true),
     freeboard: s(0.7, [], 'L', true), cars: s(8, ['S1'], 'H'), propulsion: s<Propulsion>('ropes', ['S1', 'S2', 'S4'], 'H'),
     crew: s(1, ['S4', 'S11'], 'H'), helmsman: s(false, ['S1'], 'M', true), anconera: s(true, ['S4', 'S11'], 'H'),
-    shoreRope: s(false, ['S1'], 'M'), passengers: s(6, ['S4'], 'M', true), clothing: WEAR('modern'), load: LOAD['1984'] },
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(6, ['S4'], 'M', true), clothing: WEAR('modern'), load: LOAD['1984'], memory: NOT_MEMORY },
   '1986': { kind: s<VesselKind>('steelPontoon', ['S4'], 'H'), length: s(20, ['S1', 'S4'], 'M', true), beam: s(7.5, ['S1', 'S4'], 'M', true),
     freeboard: s(0.7, [], 'L', true), cars: s(8, ['S1'], 'H'), propulsion: s<Propulsion>('moored', ['S1', 'S4'], 'H'),
     crew: s(0, ['S1', 'S4'], 'H'), helmsman: s(false, ['S1', 'S4'], 'H'), anconera: s(false, ['S1', 'S4'], 'H'),
-    shoreRope: s(false, ['S4'], 'M', true), passengers: s(0, ['S1', 'S4'], 'H'), clothing: WEAR('modern'), load: LOAD['1986'] },
+    shoreRope: s(false, ['S4'], 'M', true), passengers: s(0, ['S1', 'S4'], 'H'), clothing: WEAR('modern'), load: LOAD['1986'], memory: NOT_MEMORY },
+  // 2024: the 1975 hull, kept as a memory: golden, no crew, no passengers on board (spec §6.2).
+  '2024': { kind: s<VesselKind>('woodPlatform', ['S1'], 'H'), length: s(17, ['S1'], 'L', true), beam: s(6.6, ['S1'], 'L', true),
+    freeboard: s(0.5, [], 'L', true), cars: s(6, ['S1'], 'H'), propulsion: s<Propulsion>('ropes', ['S1'], 'H'),
+    crew: s(3, ['S1'], 'H'), helmsman: s(false, ['S1'], 'M', true), anconera: NO(['S11']),
+    shoreRope: s(false, ['S1'], 'M'), passengers: s(7, ['S1'], 'M', true), clothing: WEAR('modern'), load: LOAD['2024'],
+    memory: s(true, [], 'L', true) },
 } satisfies Record<EraId, AnconEra>;
 
 // Phase 4a (spec 4a §2; sources checked in docs/superpowers/notes/phase-4a-factcheck.md). Sand camino
@@ -242,20 +271,26 @@ const STATION = {
   woodZinc: s<StationLook>('woodZinc', ['S1', 'S4'], 'L', true),
   concrete: s<StationLook>('concrete', ['S4'], 'M'),
   concreteCanopy: s<StationLook>('concreteCanopy', ['S4'], 'M'),
+  none: s<StationLook>('none', ['S3'], 'L', true),
+  museum: s<StationLook>('museum', ['S6'], 'M'),
 };
 const NEIGHBOUR_NONE = s(false, [], 'L', true), NEIGHBOUR = s(true, ['S4'], 'L', true), NEIGHBOUR_GONE = s(false, ['S4'], 'M');
 const NO_BRIDGE = s<BridgeState>('none', ['S1'], 'H');
 const INFRA = {
-  '1840': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.shelter, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE },
-  '1900': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.shelter, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE },
-  '1925': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.woodThatch, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE },
-  '1935': { roadSurface: road('gravel'), landing: landing('timber'), station: STATION.woodZinc, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE },
-  '1959': { roadSurface: road('asphalt'), landing: landing('timber'), station: STATION.woodZinc, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE },
-  '1975': { roadSurface: road('asphalt'), landing: landing('concrete'), station: STATION.concrete, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE },
+  '1821': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.none, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE,
+    memorial: NOT_MEMORIAL },
+  '1840': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.shelter, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
+  '1900': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.shelter, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
+  '1925': { roadSurface: road('sand'), landing: landing('bank'), station: STATION.woodThatch, neighbourHouse: NEIGHBOUR_NONE, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
+  '1935': { roadSurface: road('gravel'), landing: landing('timber'), station: STATION.woodZinc, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
+  '1959': { roadSurface: road('asphalt'), landing: landing('timber'), station: STATION.woodZinc, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
+  '1975': { roadSurface: road('asphalt'), landing: landing('concrete'), station: STATION.concrete, neighbourHouse: NEIGHBOUR, bridge: NO_BRIDGE, memorial: NOT_MEMORIAL },
   '1984': { roadSurface: road('asphalt'), landing: landing('concrete'), station: STATION.concreteCanopy, neighbourHouse: NEIGHBOUR_GONE,
-    bridge: s<BridgeState>('building', ['S4'], 'H') },
+    bridge: s<BridgeState>('building', ['S4'], 'H'), memorial: NOT_MEMORIAL },
   '1986': { roadSurface: road('asphalt'), landing: landing('concrete'), station: STATION.concreteCanopy, neighbourHouse: NEIGHBOUR_GONE,
-    bridge: s<BridgeState>('open', ['S1'], 'H') },
+    bridge: s<BridgeState>('open', ['S1'], 'H'), memorial: NOT_MEMORIAL },
+  '2024': { roadSurface: road('asphalt'), landing: landing('concrete'), station: STATION.museum, neighbourHouse: NEIGHBOUR_GONE,
+    bridge: s<BridgeState>('open', ['S1', 'S27'], 'H'), memorial: s(true, ['S19'], 'M', true) },
 } satisfies Record<EraId, Infrastructure>;
 
 // Phase 4b (spec 4b §2): all shares inferred; see TownShares.
@@ -263,12 +298,16 @@ const town = (house: number, concrete: number, thatch: number): TownShares => ({
   houseShare: s(house, ['S12', 'S16'], 'L', true), concreteShare: s(concrete, [], 'L', true), thatchShare: s(thatch, [], 'L', true),
 });
 const TOWN = {
-  '1840': town(0.25, 0, 1), '1900': town(0.35, 0, 0.8), '1925': town(0.45, 0, 0.5), '1935': town(0.55, 0, 0.15),
-  '1959': town(0.7, 0.1, 0.05), '1975': town(1, 0.5, 0), '1984': town(1, 0.65, 0), '1986': town(1, 0.65, 0),
+  '1821': town(0.2, 0, 1), '1840': town(0.25, 0, 1), '1900': town(0.35, 0, 0.8), '1925': town(0.45, 0, 0.5), '1935': town(0.55, 0, 0.15),
+  '1959': town(0.7, 0.1, 0.05), '1975': town(1, 0.5, 0), '1984': town(1, 0.65, 0), '1986': town(1, 0.65, 0), '2024': town(1, 0.85, 0),
 } satisfies Record<EraId, TownShares>;
 
 export const ERAS: Era[] = [
-  { id: '1840', label: { es: 'Cruce colonial', en: 'Colonial crossing' }, years: { es: 'décadas de 1820–1890', en: '1820s–1890s' }, date: '1840-03-15',
+  { id: '1821', label: { es: 'El primer dibujo', en: 'The first drawing' }, years: { es: '1821–1823', en: '1821–1823' }, date: '1822-03-15',
+    summary: s('Before the official ferry. Around 1821–1823 Auguste Plée draws the river mouth, with a small craft poled across.', ['S3'], 'H'),
+    river: PRE_DAM,
+    vegetation: VEG['1821'], landscape: LAND['1821'], infrastructure: INFRA['1821'], town: TOWN['1821'], ancon: ANCON['1821'] },
+  { id: '1840', label: { es: 'Cruce colonial', en: 'Colonial crossing' }, years: { es: '1824–década de 1890', en: '1824–1890s' }, date: '1840-03-15',
     summary: s('An official ancón de pasaje, ordered in 1824, carries walkers, carts and animals across a fuller river on the camino real.', ['S3'], 'H'),
     river: PRE_DAM,
     vegetation: VEG['1840'], landscape: LAND['1840'], infrastructure: INFRA['1840'], town: TOWN['1840'], ancon: ANCON['1840'] },
@@ -299,7 +338,12 @@ export const ERAS: Era[] = [
   { id: '1986', label: { es: 'El puente', en: 'The bridge' }, years: { es: '1986', en: '1986' }, date: '1986-02-17',
     summary: s('The Puente de la Restauración is in service by 1986 (some sources say 1985). Regular ancón service ends in 1986.', ['S1', 'S4'], 'H'),
     river: POST_DAM,
-    vegetation: VEG['1986'], landscape: LAND['1986'], infrastructure: INFRA['1986'], town: TOWN['1986'], ancon: ANCON['1986'] }
+    vegetation: VEG['1986'], landscape: LAND['1986'], infrastructure: INFRA['1986'], town: TOWN['1986'], ancon: ANCON['1986'] },
+  { id: '2024', label: { es: 'La memoria viva', en: 'Living memory' }, years: { es: '2019–hoy', en: '2019–today' }, date: '2024-06-26',
+    note: { es: 'La barcaza dorada es un recuerdo.', en: 'The golden ferry is a memory.' },
+    summary: s('The bridge carries the traffic. At the old landing, the Colectivo El Ancón de Loíza and the Casa Museo Cortijo keep the ferry\'s memory.', ['S5', 'S6'], 'H'),
+    river: POST_DAM,
+    vegetation: VEG['2024'], landscape: LAND['2024'], infrastructure: INFRA['2024'], town: TOWN['2024'], ancon: ANCON['2024'] }
 ];
 
 export const ERA_IDS = ERAS.map((e) => e.id);

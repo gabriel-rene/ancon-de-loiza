@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { crossingGeometry, landingClearings, waterAt } from '../ancon/geometry';
-import { ERAS } from '../data/eras';
+import { ERAS, getEra } from '../data/eras';
 import geo from '../data/geo/loiza.json';
 import type { GeoBundle } from '../data/geo/types';
 import { sampleField, WATER } from '../terrain/fields';
@@ -37,7 +37,7 @@ describe('one era of infrastructure', () => {
     }
   });
   test('deterministic', () => {
-    const a = buildInfrastructure(input(ERAS[5])), b = buildInfrastructure(input(ERAS[5]));
+    const a = buildInfrastructure(input(getEra('1975'))), b = buildInfrastructure(input(getEra('1975')));
     expect(triangles(a)).toBe(triangles(b));
     expect(Array.from(a.parts.concrete!.attributes.position.array)).toEqual(Array.from(b.parts.concrete!.attributes.position.array));
   });

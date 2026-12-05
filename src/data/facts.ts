@@ -10,12 +10,14 @@ export interface Fact {
 }
 
 export const FACTS: Record<EraId, Fact[]> = {
+  '1821': [
+    { text: { es: 'Auguste Plée dibujó la desembocadura del río hacia 1821–1823. Su dibujo muestra una embarcación cruzando el río. El original está en el Muséum d’Histoire Naturelle de París.',
+              en: 'Auguste Plée drew the river mouth around 1821–1823. His drawing shows a craft crossing the river. The original is at the Muséum d’Histoire Naturelle in Paris.' },
+      sources: ['S3'] },
+  ],
   '1840': [
     { text: { es: 'En 1824 el gobernador Miguel de la Torre ordenó poner un «ancón de pasaje» en el camino real. Ya funcionaba en 1827.',
               en: 'In 1824 Governor Miguel de la Torre ordered an “ancón de pasaje” for the royal road. It was running by 1827.' },
-      sources: ['S3'] },
-    { text: { es: 'Auguste Plée dibujó la desembocadura del río hacia 1821–1823. Su dibujo muestra una embarcación cruzando el río. El original está en el Muséum d’Histoire Naturelle de París.',
-              en: 'Auguste Plée drew the river mouth around 1821–1823. His drawing shows a craft crossing the river. The original is at the Muséum d’Histoire Naturelle in Paris.' },
       sources: ['S3'] },
     { text: { es: 'Un plano de desagüe de las ciénagas, de la década de 1840 (Lombera), incluye un dibujo del ancón.',
               en: 'A drainage plan of the marshes from the 1840s (Lombera) includes a drawing of the ancón.' },
@@ -130,6 +132,8 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'La familia quiso conservar la barcaza como atracción turística, pero no recibió apoyo municipal. Más tarde un huracán se la llevó mar afuera.',
               en: 'The family wanted to keep the barge as a tourist attraction, but got no support from the municipality. Later a hurricane carried it out to sea.' },
       sources: ['S4b'] },
+  ],
+  '2024': [
     { text: { es: 'Hoy el Colectivo El Ancón de Loíza (fundado en 2019) y la Casa Museo Cortijo (abierta el 26 de junio de 2024) ocupan el sitio original. El Colectivo espera diseñar y construir una nueva barcaza para atraer visitantes al centro histórico de Loíza.',
               en: 'Today the Colectivo El Ancón de Loíza (founded 2019) and the Casa Museo Cortijo (opened 26 June 2024) occupy the original site. The Colectivo hopes to design and build a new barge to draw visitors to Loíza’s historic center.' },
       sources: ['S5', 'S6'] },

@@ -15,6 +15,6 @@ test('every era label and years has Spanish and English', () => {
   }
 });
 test('English labels are unchanged (the e2e picker test reads them)', () => {
-  expect(ERAS.map((e) => e.label.en)).toEqual(['Colonial crossing', 'Sugar era', 'The Cortijo ancón', 'The ropes', 'Públicos', 'Weekend outings', 'The steel barge', 'The bridge']);
-  expect(ERAS.map((e) => e.years.en)).toEqual(['1820s–1890s', '1900s–1910s', '1920s', '1930s–1940s', '1950s', '1960s–1970s', '1980–1986', '1986']);
+  expect(ERAS.map((e) => e.label.en)).toEqual(['The first drawing', 'Colonial crossing', 'Sugar era', 'The Cortijo ancón', 'The ropes', 'Públicos', 'Weekend outings', 'The steel barge', 'The bridge', 'Living memory']);
+  expect(ERAS.map((e) => e.years.en)).toEqual(['1821–1823', '1824–1890s', '1900s–1910s', '1920s', '1930s–1940s', '1950s', '1960s–1970s', '1980–1986', '1986', '2019–today']);
 });

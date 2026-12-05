@@ -13,13 +13,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test('8 buttons in a nav, same names as before, the current era marked', () => {
+test('10 buttons in a nav, same names as before, the current era marked', () => {
   render(<Timeline />);
   const nav = screen.getByRole('navigation', { name: 'Choose an era' });
   const btns = within(nav).getAllByRole('button');
-  expect(btns).toHaveLength(8);
-  expect(btns[5].getAttribute('aria-label')).toBe('1975 · 1960s–1970s · Weekend outings');
-  expect(btns[5].getAttribute('aria-current')).toBe('true');
+  expect(btns).toHaveLength(10);
+  expect(btns[6].getAttribute('aria-label')).toBe('1975 · 1960s–1970s · Weekend outings');
+  expect(btns[6].getAttribute('aria-current')).toBe('true');
 });
 test('a click picks the era and updates the URL', () => {
   render(<Timeline />);
@@ -31,7 +31,7 @@ test('← → step one era; at the ends the key is left to the page', () => {
   render(<Timeline />);
   fireEvent.keyDown(window, { key: 'ArrowLeft' });
   expect(useStore.getState().eraId).toBe('1959');
-  act(() => useStore.getState().setEra('1986')); __dipForTests.reset();
+  act(() => useStore.getState().setEra('2024')); __dipForTests.reset();
   const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true });
   window.dispatchEvent(ev);
   expect(ev.defaultPrevented).toBe(false);
@@ -58,10 +58,10 @@ test('← → do not change the era from the scene, the Facts panel or the Quali
 test('each stop shows its year; the era name and span ride in the hover label, anchored inside the window at both ends', () => {
   render(<Timeline />);
   const btns = within(screen.getByRole('navigation')).getAllByRole('button');
-  expect(btns.map((b) => b.textContent)).toEqual(['1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986']);
-  expect(btns[3].getAttribute('data-tip')).toBe('The ropes · 1930s–1940s');
-  expect(btns.map((b) => b.getAttribute('data-edge'))).toEqual(['start', 'start', null, null, null, null, 'end', 'end']);
-  expect(btns[3].hasAttribute('title')).toBe(false);          // no second, native tooltip
+  expect(btns.map((b) => b.textContent)).toEqual(['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024']);
+  expect(btns[4].getAttribute('data-tip')).toBe('The ropes · 1930s–1940s');
+  expect(btns.map((b) => b.getAttribute('data-edge'))).toEqual(['start', 'start', null, null, null, null, null, null, 'end', 'end']);
+  expect(btns[4].hasAttribute('title')).toBe(false);          // no second, native tooltip
 });
 test('decade ticks mark the true scale, 1820 to 1980', () => {
   const { container } = render(<Timeline />);

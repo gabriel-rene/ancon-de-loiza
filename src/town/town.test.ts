@@ -110,7 +110,7 @@ describe('era town', () => {
       const [east] = landingPadsFor(bank), v = e.infrastructure, gone = v.bridge.value !== 'none' && !v.neighbourHouse.value;
       const st = stationLayout(east, v.station.value, gone, upstreamSign(east, bridgeWay(G)), dryAt);
       const station = [st.house, st.bar, st.canopy, st.shelter, v.neighbourHouse.value ? st.neighbour : null].filter(Boolean) as Footprint[];
-      expect(station.length).toBeGreaterThan(0);
+      if (v.station.value !== 'none') expect(station.length).toBeGreaterThan(0);   // 1821 has no station
       for (const h of t.houses) {
         expect(rectsOverlap(h.fp, reach), `${e.id} ${h.id} church`).toBe(false);
         expect(rectRingOverlap(h.fp, t.plaza), `${e.id} ${h.id} plaza`).toBe(false);

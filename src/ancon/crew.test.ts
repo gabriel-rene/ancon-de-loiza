@@ -28,6 +28,7 @@ describe('cast', () => {
     const n = (id: EraId, role: string) => setup(id).actors.filter((a) => a.role === role).length;
     expect([n('1925', 'poler'), n('1925', 'helmsman')]).toEqual([1, 1]);
     expect([n('1840', 'poler'), n('1840', 'helmsman')]).toEqual([2, 1]);
+    expect([n('1821', 'poler'), n('1821', 'helmsman'), n('1821', 'passenger')]).toEqual([1, 0, 2]);
     expect(n('1975', 'hauler')).toBe(3); expect(n('1975', 'passenger')).toBe(7);
     expect(setup('1986').actors).toEqual([]);
     expect(setup('1984').actors.find((a) => a.role === 'hauler' && a.index === 0)!.look.female).toBe(true);

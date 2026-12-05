@@ -365,8 +365,12 @@ function poler(a: Actor, st: CrossingState, { spec, layout: L }: ActorCtx, f: Ac
   // Carried with the stroke's orientation (tip toward −travel), whichever way he walks: no reversal.
   else applyShape(mixShape(poleShape('upright', x, z, side, tr, 0, L, sB), poleShape('carry', x, z, side, tr, 0, L, sA), clamp01((tau - tw) / LIFT_SWING), sE, true), f);
 }
-/** Polers start back to their next stroke position once the helmsman is on his way (his pole shipped). */
-const polerWalkStart = (spec: VesselSpec, L: DeckLayout) => (spec.helmsman ? helmWalkStart(L, spec.timings) : moveEnd(spec.timings)) + 0.5;
+/**
+ * Polers start back to their next stroke position once the helmsman is on his way (his pole shipped). A lone poler
+ * (1821, no helmsman) waits only until his own pole is lifted in (1.5 × POLE_SWING), so it never snaps upright.
+ */
+const polerWalkStart = (spec: VesselSpec, L: DeckLayout) =>
+  spec.helmsman ? helmWalkStart(L, spec.timings) + 0.5 : moveEnd(spec.timings) + 1.5 * POLE_SWING + 0.1;
 
 // ---- helmsman ----
 /** The helmsman crosses the deck at the very end of unloading, after the passengers have gone ashore (they leave by ≈ MOVE_END + 8 s). */

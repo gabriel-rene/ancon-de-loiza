@@ -57,7 +57,7 @@ describe('the ferry docks on the landing', () => {
 
   test('while docked the apron tip follows the hull (heave, pitch) and stays on the landing; the barge floor stays above the pad', () => {
     const q = new THREE.Vector3(), cycle = legDuration();
-    for (const id of ['1840', '1900', '1925', '1935', '1959', '1975', '1984'] as const) {
+    for (const id of ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '2024'] as const) {
       const e = getEra(id), { L, parts, look, pads, rests } = setup(e), ctx = ctxFor(id), pose = createVesselPose();
       let lo = Infinity, hi = -Infinity;
       for (let c = 0.5; c < T.load; c += 0.37) for (const leg of [0, 1]) {

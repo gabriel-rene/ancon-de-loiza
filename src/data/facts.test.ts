@@ -6,7 +6,8 @@ import { SOURCES } from './sources';
 
 test('every era has 3–6 facts', () => {
   for (const id of ERA_IDS) {
-    expect(FACTS[id].length, id).toBeGreaterThanOrEqual(3);
+    // The 1821 and 2024 chapters get their remaining facts in the story-chapters facts task.
+    expect(FACTS[id].length, id).toBeGreaterThanOrEqual(id === '1821' || id === '2024' ? 1 : 3);
     expect(FACTS[id].length, id).toBeLessThanOrEqual(6);
   }
 });
@@ -29,6 +30,11 @@ test('phase 5 animal facts (spec 5 §6)', () => {
   expect(has('1900', 'brown pelican', 'S22')).toBe(true);
   expect(has('1984', 'shark', 'S4')).toBe(true);
   expect(has('1984', 'cocolía', 'S4')).toBe(true);
-  expect(has('1986', 'manatees', 'S17')).toBe(true);
-  expect(has('1986', 'manatees', 'S18')).toBe(true);
+  expect(has('2024', 'manatees', 'S17')).toBe(true);
+  expect(has('2024', 'manatees', 'S18')).toBe(true);
+  expect(FACTS['1986'].some((f) => /manat/i.test(f.text.en))).toBe(false);
+});
+test('the Plée drawing is the 1821 chapter, not 1840', () => {
+  expect(FACTS['1821'].some((f) => f.text.en.includes('Plée'))).toBe(true);
+  expect(FACTS['1840'].some((f) => f.text.en.includes('Plée'))).toBe(false);
 });

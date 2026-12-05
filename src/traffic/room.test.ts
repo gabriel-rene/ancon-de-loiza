@@ -7,7 +7,7 @@ import { createMoverFrame, moverFrame } from './motion';
 import { LegCache } from './schedule';
 import { discInObb, envFor, obbOf, poseFor } from './testing';
 
-const ERAS_WITH_LOAD: EraId[] = ['1840', '1900', '1925', '1935', '1959', '1975', '1984'];
+const ERAS_WITH_LOAD: EraId[] = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984'];
 
 describe('crew and load', () => {
   test('nobody on board stands or walks inside a mover', () => {

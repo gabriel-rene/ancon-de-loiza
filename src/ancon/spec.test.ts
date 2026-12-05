@@ -6,6 +6,9 @@ test('vesselSpec flattens the Sourced era values', () => {
   const s = vesselSpec(getEra('1984'));
   expect(s).toMatchObject({ kind: 'steelPontoon', length: 20, beam: 7.5, cars: 8, propulsion: 'ropes', crew: 1, anconera: true, moored: false });
   expect(vesselSpec(getEra('1986')).moored).toBe(true);
+  expect(vesselSpec(getEra('2024')).memory).toBe(true);
+  expect(vesselSpec(getEra('2024')).moored).toBe(false);
+  expect(vesselSpec(getEra('1975')).memory).toBe(false);
 });
 test('every deck fits its car slots with a 0.3 m margin all round', () => {
   for (const e of ERAS) {
