@@ -17,7 +17,7 @@ const ROW_H = 48;
 /** How far (px) a label may sit past the track's ends; less than the strip's side padding (styles.css --edge). */
 const LABEL_OVERHANG = 18;
 
-/** True-scale route line, 1820–1986 (spec 6a §2): stops at real years, decade ticks, spread year labels, a draggable marker. */
+/** True-scale route line, 1820–2024 (spec 6a §2): stops at real years, decade ticks, spread year labels, a draggable marker. */
 export function Timeline() {
   const t = useT();
   const eraId = useStore((s) => s.eraId);

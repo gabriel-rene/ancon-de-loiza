@@ -63,7 +63,7 @@ test('each stop shows its year; the era name and span ride in the hover label, a
   expect(btns.map((b) => b.getAttribute('data-edge'))).toEqual(['start', 'start', null, null, null, null, null, null, 'end', 'end']);
   expect(btns[4].hasAttribute('title')).toBe(false);          // no second, native tooltip
 });
-test('decade ticks mark the true scale, 1820 to 1980', () => {
+test('decade ticks mark the true scale, 1820 to 2020', () => {
   const { container } = render(<Timeline />);
-  expect(container.querySelectorAll('.timeline__decade')).toHaveLength(17);
+  expect(container.querySelectorAll('.timeline__decade')).toHaveLength(21);
 });

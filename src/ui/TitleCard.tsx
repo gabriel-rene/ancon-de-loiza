@@ -19,6 +19,7 @@ export function TitleCard() {
           <span className="title-card__words">
             <span className="title-card__label">{t(era.label)}</span>
             {t(era.years) !== era.id && <span className="title-card__span">{t(era.years)}</span>}
+            {era.note && <span className="title-card__note">{t(era.note)}</span>}
           </span>
         </h2>
       </div>

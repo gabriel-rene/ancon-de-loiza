@@ -1,5 +1,5 @@
 /** Timeline span (years), padding at each end (share of the track) and the gap between labels (px). Spec 6a §2.1. */
-export const TIMELINE = { from: 1820, to: 1986, pad: 0.04, gap: 6 };
+export const TIMELINE = { from: 1820, to: 2024, pad: 0.04, gap: 6 };
 
 /** Where a year sits on the track, 0–1: linear, so real gaps show. */
 export const yearFrac = (year: number) =>

@@ -5,6 +5,9 @@ import { layoutLabels, nearestIndex, TIMELINE, yearFrac } from './timelineLayout
 test('year → fraction is linear between the padded ends', () => {
   expect(yearFrac(TIMELINE.from)).toBeCloseTo(TIMELINE.pad, 12);
   expect(yearFrac(TIMELINE.to)).toBeCloseTo(1 - TIMELINE.pad, 12);
+  expect(TIMELINE.from).toBe(1820); expect(TIMELINE.to).toBe(2024);
+  expect(yearFrac(2024)).toBeCloseTo(1 - TIMELINE.pad, 12);
+  expect(yearFrac(1821)).toBeGreaterThan(yearFrac(1820));
   const a = yearFrac(1840), b = yearFrac(1900), c = yearFrac(1960);
   expect(b - a).toBeCloseTo(c - b, 12);
 });
@@ -42,5 +45,6 @@ test('zero widths (not measured yet) centre every label on its mark', () => {
 test('nearestIndex snaps to the closest mark', () => {
   expect(nearestIndex(-50, xs)).toBe(0);
   expect(nearestIndex(xs[3] + 1, xs)).toBe(3);
-  expect(nearestIndex(xs[9] + 50, xs)).toBe(9);
+  expect(nearestIndex(xs[9] + 50, xs)).toBe(9);   // 2024, the last mark
+  expect(nearestIndex(xs[8] + 1, xs)).toBe(8);    // 1986, just before it
 });

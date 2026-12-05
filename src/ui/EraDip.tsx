@@ -74,7 +74,7 @@ export function EraAnnouncer() {
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const e = getEra(eraId);
-    setText(`${t(STRINGS.nowShowing)} ${e.id} · ${t(e.label)}`);
+    setText(`${t(STRINGS.nowShowing)} ${e.id} · ${t(e.label)}${e.note ? ` ${t(e.note)}` : ''}`);
   }, [eraId]);   // eslint-disable-line react-hooks/exhaustive-deps -- language changes must not re-announce
   return <div className="sr-only" aria-live="polite">{text}</div>;
 }

@@ -7,7 +7,7 @@ test('decade picker switches era, updates the URL, steps with ← →, revisits 
   await page.goto('?era=1975&freeze=1&q=low&debug=1');
   await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
   const rail = page.getByRole('navigation', { name: 'Choose an era' });
-  await expect(rail.getByRole('button')).toHaveCount(8);
+  await expect(rail.getByRole('button')).toHaveCount(10);
   await expect(rail.locator('button[aria-current="true"]')).toHaveAttribute('aria-label', /1960s–1970s/);
   const runsOf = () => page.evaluate(() => window.__ANCON_VEG__!.placeRuns.length);
   const before = await runsOf();
@@ -73,4 +73,18 @@ test('reduced motion: no dip, the era swaps at once', async ({ page }) => {
   await page.getByRole('button', { name: /1980–1986/ }).click();
   await expect(page.locator('.title-card__era')).toContainText('The steel barge', { timeout: 300 }); // a normal dip swaps at >= 0.3 s plus build time
   await expect(page.locator('.era-dip')).toBeHidden();
+});
+
+test('375 px, Spanish: ten era labels do not overlap and the 2024 note clears the timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('?era=2024&lang=es&freeze=1&q=low');
+  await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
+  const boxes = await page.locator('.timeline__btn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.top, r.right, r.bottom]));
+  expect(boxes).toHaveLength(10);
+  for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
+    const [a, b] = [boxes[i], boxes[j]], apart = a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+    expect(apart, `labels ${i} and ${j}`).toBe(true);
+  }
+  const note = await page.locator('.title-card__note').boundingBox(), line = await page.locator('#timeline').boundingBox();
+  expect(note!.y + note!.height).toBeLessThanOrEqual(line!.y);
 });
