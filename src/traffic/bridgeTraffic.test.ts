@@ -7,7 +7,8 @@ import { bridgeWay } from '../infrastructure/roads';
 import { waterAt } from '../ancon/geometry';
 import { fields512 } from '../ancon/testing';
 import { sampleField } from '../terrain/fields';
-import { BRIDGE_LANE, bridgeCarAt, bridgeCarCount, bridgeCars, bridgeLanes } from './bridgeTraffic';
+import { BRIDGE_LANE, BRIDGE_MODELS, bridgeCarAt, bridgeCarCount, bridgeCars, bridgeLanes, bridgeModels } from './bridgeTraffic';
+import { PAINT } from './plan';
 import { pointAt } from './env';
 import { DIMS } from './models';
 
@@ -56,5 +57,27 @@ describe('bridge traffic', () => {
       const t = ((fr.x - plan.a[0]) * plan.dir[0] + (fr.z - plan.a[1]) * plan.dir[1]) / plan.len;
       if (t > 0.05 && t < 0.95) expect(Math.abs(fr.y - (deckTop(plan, t) + 0.06))).toBeLessThan(0.05);
     }
+  });
+  test('the bridge models follow the era year: 1980s cars before 2000, present-day cars after', () => {
+    expect(bridgeModels(2024)).toEqual(['suv20', 'hatch20']);
+    expect(bridgeModels(1986)).toEqual(BRIDGE_MODELS);
+    expect(bridgeModels(1984)).toEqual(BRIDGE_MODELS);
+  });
+  test('the old eras keep exactly their cars (pinned from the output before 2024 was added)', () => {
+    expect(bridgeCars(10)).toEqual(bridgeCars(10, 1986));
+    const c = bridgeCars(10);
+    expect(c.slice(0, 3)).toEqual([
+      { lane: 0, model: 'sedan80', paint: 0xdcdcd6, offset: 0 },
+      { lane: 1, model: 'sedan80', paint: 0xb8a27a, offset: 0.074 },
+      { lane: 0, model: 'compact80', paint: 0x2b2b2b, offset: 0.2 },
+    ]);
+    expect(c.map((k) => k.model)).toEqual(['sedan80', 'sedan80', 'compact80', 'compact80', 'sedan80', 'sedan80', 'compact80', 'compact80', 'sedan80', 'sedan80']);
+    expect(c.every((k) => PAINT[1984].includes(k.paint))).toBe(true);
+  });
+  test('2024 cars are the two present-day models in 2024 paint, on the same lanes and spacing', () => {
+    const c = bridgeCars(10, 2024);
+    expect(new Set(c.map((k) => k.model))).toEqual(new Set(['suv20', 'hatch20']));
+    expect(c.every((k) => PAINT[2024].includes(k.paint))).toBe(true);
+    expect(c.map((k) => [k.lane, k.offset])).toEqual(bridgeCars(10).map((k) => [k.lane, k.offset]));
   });
 });

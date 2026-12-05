@@ -5,7 +5,7 @@ import { tris } from '../ancon/testing';
 import { buildCar, buildWheel, CAR_PARTS, CAR_TRIS, WHEEL_TRIS, wheelMatrix, SILHOUETTES } from './carKit';
 import { DIMS, rearOverhang } from './models';
 
-const MODELS: CarModel[] = ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80'];
+const MODELS: CarModel[] = ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80', 'suv20', 'hatch20'];
 const box = (g: Record<string, THREE.BufferGeometry>) => { const b = new THREE.Box3(); for (const x of Object.values(g)) { x.computeBoundingBox(); b.union(x.boundingBox!); } return b; };
 
 describe('buildCar', () => {
@@ -64,5 +64,13 @@ describe('kit detail and wheels', () => {
         expect(Math.hypot(dx, dy), m).toBeGreaterThanOrEqual(d.wheelR);
       }
     }
+  });
+  test('the present-day models are tall, with a high belt line and no chrome', () => {
+    for (const m of ['suv20', 'hatch20'] as const) {
+      expect(SILHOUETTES[m].chrome, m).toBe(false);
+      expect(SILHOUETTES[m].belt, m).toBeGreaterThanOrEqual(0.93);   // 1980s sedans: 0.78-0.8
+      expect(SILHOUETTES[m].roof, m).toBe(DIMS[m].height);
+    }
+    expect(DIMS.suv20.height).toBeGreaterThan(DIMS.sedan80.height + 0.25);
   });
 });

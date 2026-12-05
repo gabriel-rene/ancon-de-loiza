@@ -37,7 +37,7 @@ const HALF_PI = Math.PI / 2, STRIDE = 1.1, GLASS_ORDER = 2;
 const GAIT_FULL = 0.4;
 /** Per car model, its part mesh keys in CAR_PARTS order (no string building per frame). */
 const CAR_KEYS = {} as Record<CarModel, MeshKey[]>;
-for (const m of ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80'] as const) CAR_KEYS[m] = CAR_PARTS.map((p) => `${m}:${p}` as MeshKey);
+for (const m of ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80', 'suv20', 'hatch20'] as const) CAR_KEYS[m] = CAR_PARTS.map((p) => `${m}:${p}` as MeshKey);
 const CART_KEY = { oxCart: 'cart:oxCart', caneCart: 'cart:caneCart' } as const;
 const OXEN_SIDES = [OXEN_Z, -OXEN_Z] as const;
 const _w = new THREE.Matrix4(), _p = new THREE.Matrix4(), _q = new THREE.Matrix4(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();

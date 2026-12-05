@@ -35,7 +35,7 @@ export interface Infrastructure {
 }
 
 /** Phase 4c vehicles (spec 4c §3). Models are inferred period types (L), sized for the 4.4 m deck slots. */
-export type CarModel = 'modelT' | 'modelA' | 'sedan50' | 'publico' | 'sedan70' | 'wagon70' | 'tvVan' | 'sedan80' | 'compact80';
+export type CarModel = 'modelT' | 'modelA' | 'sedan50' | 'publico' | 'sedan70' | 'wagon70' | 'tvVan' | 'sedan80' | 'compact80' | 'suv20' | 'hatch20';
 export type AnimalLoad = 'oxCart' | 'caneCart' | 'horse';
 /**
  * One leg's load (spec 4c §2). Leg n of an era uses `load.value[n mod length]`. `fixed` models take the first

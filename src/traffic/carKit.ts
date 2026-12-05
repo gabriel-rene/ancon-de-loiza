@@ -32,6 +32,9 @@ export const SILHOUETTES: Record<CarModel, Silhouette> = {
   tvVan: { sill: 0.35, noseY: 0.8, hoodY: 0.95, belt: 1.0, deckY: 1.0, tailY: 1.0, c0: -2.28, c1: 1.2, roof: 2.05, ws: 0.35, bw: 0.02, cabinW: 0.97, glass0: 0.2, chrome: false, mast: true },
   sedan80: { sill: 0.28, noseY: 0.62, hoodY: 0.72, belt: 0.8, deckY: 0.78, tailY: 0.72, c0: -1.05, c1: 0.55, roof: 1.36, ws: 0.6, bw: 0.45, cabinW: 0.86, chrome: false },
   compact80: { sill: 0.27, noseY: 0.6, hoodY: 0.7, belt: 0.78, deckY: 0.8, tailY: 0.78, c0: -1.595, c1: 0.45, roof: 1.38, ws: 0.6, bw: 0.35, cabinW: 0.88, chrome: false },
+  // 2024 bridge cars (inferred L): high belt line, short hood, steep tail, no chrome, no badges.
+  suv20: { sill: 0.3, noseY: 0.95, hoodY: 1.0, belt: 1.08, deckY: 1.1, tailY: 1.0, c0: -1.9, c1: 0.6, roof: 1.65, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false },
+  hatch20: { sill: 0.28, noseY: 0.78, hoodY: 0.86, belt: 0.95, deckY: 0.97, tailY: 0.9, c0: -1.6, c1: 0.5, roof: 1.47, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false },
 };
 
 type P2 = [number, number];
