@@ -7,8 +7,14 @@ const focused = (page: Page) => page.evaluate(() => {
   return a ? (a.getAttribute('aria-label') ?? a.textContent ?? '').trim() : '';
 });
 
-test('tab order: skip link, toolbar, scene, timeline; the skip link lands on the chosen era', async ({ page }) => {
-  await page.goto('?era=1925&freeze=1&q=low&lang=en');
+/** The two story chapters get the same checks as the older eras. */
+const STORY_ERAS: { era: string; key: 'ArrowLeft' | 'ArrowRight'; to: string }[] = [
+  { era: '1821', key: 'ArrowRight', to: '1840' },   // 1821 is the first era, 2024 the last
+  { era: '2024', key: 'ArrowLeft', to: '1986' },
+];
+
+for (const era of ['1925', '1821', '2024']) test(`tab order: skip link, toolbar, scene, timeline; the skip link lands on the chosen era (${era})`, async ({ page }) => {
+  await page.goto(`?era=${era}&freeze=1&q=low&lang=en`);
   await ready(page);
   const seen: string[] = [];
   for (let i = 0; i < 24; i++) { await page.keyboard.press('Tab'); seen.push(await focused(page)); }
@@ -16,18 +22,19 @@ test('tab order: skip link, toolbar, scene, timeline; the skip link lands on the
   const at = (re: RegExp) => seen.findIndex((s) => re.test(s));
   expect(at(/^Facts$/)).toBeGreaterThan(0);
   expect(at(/^Sky$/)).toBeGreaterThan(at(/^Facts$/));
-  expect(at(/^3D view of the ferry, 1925/)).toBeGreaterThan(at(/^Sky$/));
+  expect(at(new RegExp(`^3D view of the ferry, ${era}`))).toBeGreaterThan(at(/^Sky$/));
   expect(at(/^1840 ·/)).toBeGreaterThan(at(/^3D view/));
   // Chrome keeps the sequential-focus start point on the last focused element, so start from a fresh load.
   await page.reload();
   await ready(page);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  expect(await focused(page)).toMatch(/^1925 ·/);
+  expect(await focused(page)).toMatch(new RegExp(`^${era} ·`));
 });
 
-test('arrows on the scene look around and leave the era; arrows elsewhere change it', async ({ page }) => {
-  await page.goto('?cam=sky&era=1975&freeze=1&q=low&lang=en');
+const ARROW_CASES = [{ era: '1975', key: 'ArrowRight', to: '1984' }, ...STORY_ERAS];
+for (const { era, key, to } of ARROW_CASES) test(`arrows on the scene look around and leave the era; arrows elsewhere change it (${era})`, async ({ page }) => {
+  await page.goto(`?cam=sky&era=${era}&freeze=1&q=low&lang=en`);
   await ready(page);
   const recenter = page.getByRole('button', { name: 'Recenter' });
   await expect(recenter).toBeHidden();
@@ -49,21 +56,21 @@ test('arrows on the scene look around and leave the era; arrows elsewhere change
   expect(px.some(([r, g, b]) => r > 200 && g > 170 && b < 140), `ring pixels ${JSON.stringify(px)}`).toBe(true);
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
   await expect(recenter).toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/era=1975/);
+  await expect(page).toHaveURL(new RegExp(`era=${era}`));
   await page.keyboard.press('r');
   await expect(recenter).toBeHidden({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Facts' }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(page).toHaveURL(/era=1984/);
+  await page.keyboard.press(key);
+  await expect(page).toHaveURL(new RegExp(`era=${to}`));
 });
 
-test('a click on the scene does not take the era arrows from the page', async ({ page }) => {
-  await page.goto('?era=1975&freeze=1&q=low&lang=en');
+for (const { era, key, to } of [{ era: '1975', key: 'ArrowRight', to: '1984' }, ...STORY_ERAS]) test(`a click on the scene does not take the era arrows from the page (${era})`, async ({ page }) => {
+  await page.goto(`?era=${era}&freeze=1&q=low&lang=en`);
   await ready(page);
   await page.mouse.click(720, 300);
   await expect(page.getByRole('group', { name: /^3D view of the ferry/ })).not.toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(page).toHaveURL(/era=1984/);
+  await page.keyboard.press(key);
+  await expect(page).toHaveURL(new RegExp(`era=${to}`));
 });
 
 test('head: icons, share card and the 404 page are served', async ({ page, request }) => {
@@ -100,4 +107,22 @@ test('without WebGL: the fallback shows, Facts opens by itself, and era changes 
   } finally {
     await browser.close();
   }
+});
+
+// Both story chapters load in every public view and both languages: no console error, and the title card names the era.
+const LABELS: Record<string, Record<'es' | 'en', string>> = {
+  '1821': { es: 'El primer dibujo', en: 'The first drawing' },
+  '2024': { es: 'La memoria viva', en: 'Living memory' },
+};
+for (const era of ['1821', '2024']) test(`${era} loads in Ride, Shore and Sky, in Spanish and English, with its name on the title card`, async ({ page }) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  for (const lang of ['es', 'en'] as const) for (const cam of ['ride', 'shore', 'sky']) {
+    await page.goto(`?era=${era}&cam=${cam}&lang=${lang}&freeze=1&q=low`);
+    await ready(page);
+    await expect(page.locator('.title-card__label'), `${era} ${cam} ${lang}`).toHaveText(LABELS[era][lang]);
+  }
+  expect(errors).toEqual([]);
 });

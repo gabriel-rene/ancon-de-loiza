@@ -1,13 +1,14 @@
 // Dev helper (not part of the app): GPU leak probe across era switches.
 //   node scripts/dev/leak.mjs "[extra query]" [cycles=3]
+//   node scripts/dev/leak.mjs "q=medium" 3   (Medium: also covers the 1821 sketch's own-pass path)
 // Counts raw WebGL create/delete calls (textures, buffers, framebuffers, renderbuffers, programs) and reads
-// renderer.info (?debug=1 exposes it as window.__ANCON_GL__) after each full cycle of the 8 eras via the rail.
+// renderer.info (?debug=1 exposes it as window.__ANCON_GL__) after each full cycle of the 10 eras via the rail.
 // BASE env overrides the server URL (default: the dev server on :5173).
 import { chromium } from '@playwright/test';
 
 const [extra = '', cycles = '3'] = process.argv.slice(2);
 const base = process.env.BASE ?? 'http://localhost:5173/ancon-de-loiza/';
-const ERAS = ['1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986'];
+const ERAS = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024'];
 const browser = await chromium.launch({ args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await page.addInitScript(() => {
@@ -24,7 +25,7 @@ await page.addInitScript(() => {
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-await page.goto(`${base}?era=1840&freeze=1&debug=1${extra ? `&${extra.replace(/^[?&]/, '')}` : ''}`);
+await page.goto(`${base}?era=1821&freeze=1&debug=1${extra ? `&${extra.replace(/^[?&]/, '')}` : ''}`);
 await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90000 });
 const frames = (n) => page.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
 const snap = () => page.evaluate(() => ({ ...window.__GL_LIVE__, geometries: window.__ANCON_GL__?.memory.geometries, textures: window.__ANCON_GL__?.memory.textures, programs: window.__ANCON_GL__?.programs?.length }));

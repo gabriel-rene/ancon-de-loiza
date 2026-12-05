@@ -14,7 +14,7 @@ Puerto Rican families and the Loíza community (many crossed on the ancón or ha
 
 ## Product Purpose
 
-A cinematic, historically accurate, real-time 3D reconstruction of the Ancón de Loíza: the hand-powered river ferry across the Río Grande de Loíza, Puerto Rico, from the 1820s until the PR-187 bridge replaced it in 1985–86. The visitor picks one of eight eras (1840–1986) and watches the ferry, crew, landings, town, plants, animals and traffic change. Success: a visitor feels they stood at the landing, and can check every claim against its source.
+A cinematic, historically accurate, real-time 3D reconstruction of the Ancón de Loíza: the hand-powered river ferry across the Río Grande de Loíza, Puerto Rico, from the 1820s until the PR-187 bridge replaced it in 1985–86. The visitor picks one of ten eras (1821–2024) and watches the ferry, crew, landings, town, plants, animals and traffic change. Two chapters are disclosed devices, not reconstruction: 1821 opens as an ink sketch that washes into colour, our device for "the first drawing" and not a reproduction of any real drawing; and in 2024 the golden, see-through ferry is a memory, since the ferry does not run today, and the title card says so. Success: a visitor feels they stood at the landing, and can check every claim against its source.
 
 ## Positioning
 
@@ -22,7 +22,7 @@ Every detail in the scene comes from a sourced research dossier. Inferred detail
 
 ## Operating Context
 
-One full-window WebGL scene. Three views: Ride (on deck), Shore (Loíza landing), Sky. Drag to look round. A true-scale timeline (1820–1986). A facts panel with 3–6 sourced facts per era. Sound is off by default. Quality tiers: Auto, High, Medium, Low. Static site on GitHub Pages; no backend.
+One full-window WebGL scene. Three views: Ride (on deck), Shore (Loíza landing), Sky. Drag to look round. A true-scale timeline (1820–2024). A facts panel with 3–6 sourced facts per era (nine for 2024). Sound is off by default. Quality tiers: Auto, High, Medium, Low. Static site on GitHub Pages; no backend.
 
 ## Capabilities and Constraints
 

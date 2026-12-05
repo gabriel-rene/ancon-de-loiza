@@ -289,7 +289,7 @@ Deep green board under its placard, 168px minimum width, 5px padding. Items are 
 The year in headline style in fixed cells, with the era name and the span (label style, 13px) beside its foot. Cream on the scrim. It takes no pointer events.
 
 ### Route line
-A true-scale line from 1820 to 1986. It has a 2px cream line at 66%, a full-cream progress line up to the chosen year, decade ticks (taller at half-centuries), a dot per era, and a year button per era joined to its dot by a leader. Labels spread to avoid overlap and drop to a second row when needed.
+A true-scale line from 1820 to 2024. It has a 2px cream line at 66%, a full-cream progress line up to the chosen year, decade ticks (taller at half-centuries), a dot per era, and a year button per era joined to its dot by a leader. Labels spread to avoid overlap and drop to a second row when needed.
 - **Stop:** 48 × 44px minimum target; the year sits on a 2px-radius chip.
 - **Hover / drag target:** chip gets cream at 16%.
 - **Current:** chip turns cream with deep green text.

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const TIMEOUT_MS = 200_000;   // ≈ 2× the measured run (86 s alone, ~100 s beside the other specs)
+const TIMEOUT_MS = 200_000;   // generous margin over the measured run (measured with 8 eras; the cycle is now 10, so re-measure before tightening)
 const ERAS = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024'];
 type Live = Record<'texture' | 'buffer' | 'framebuffer' | 'renderbuffer' | 'program' | 'vertexArray', number>;
 declare global { interface Window { __GL_LIVE__?: Live } }

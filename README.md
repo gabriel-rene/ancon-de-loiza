@@ -8,9 +8,9 @@ A cinematic, historically accurate 3D reconstruction of the **Ancón de Loíza**
 
 ## What you can do
 
-- **Pick an era** on the route line at the bottom, 1840 to 1986 (true scale; hover a year for the era's name; drag the gold marker): the ferry, the crew, the landings, the town, the plants, the animals and the traffic change with it.
+- **Pick an era** on the route line at the bottom, ten eras from 1821 to 2024 (true scale; hover a year for the era's name; drag the gold marker): the ferry, the crew, the landings, the town, the plants, the animals and the traffic change with it.
 - **Three views:** Ride (on the deck), Shore (standing on the Loíza landing) and Sky. Drag to look around; the view stays where you leave it; Recenter brings it back.
-- **Facts:** 3–6 sourced facts per era, each with its source links. Inferred items are labelled.
+- **Facts:** 3–6 sourced facts per era (nine for 2024), each with its source links. Inferred items are labelled.
 - **Sound** (off by default) and **Quality** (Auto, High, Medium, Low).
 
 ### Keyboard
@@ -49,6 +49,7 @@ The scene: [`docs/superpowers/specs/2026-09-26-ancon-loiza-design.md`](docs/supe
 - [x] Phase 5 — Birds and water life
 - [x] Phase 6 — True-scale timeline, era fade, three views (6a); sound (6b)
 - [x] Phase 7 — Phones and speed (7a); accessibility and launch (7b)
+- [x] Story chapters — 1821, the first drawing (opens as an ink sketch), and 2024, living memory (the museum, the memorial, a golden memory ferry)
 
 Open items (fact checks, art notes) are listed in the rulings notes of each phase.
 

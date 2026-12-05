@@ -111,6 +111,39 @@ for (const s of SHOTS) {
   });
 }
 
+/**
+ * Story chapters (1821 and 2024): their own folder, plain screenshots like the rest (no toHaveScreenshot baselines);
+ * regenerate by running these tests. The ferry is frozen mid-crossing (`at(era, 'mid')`; in 2024 that is c=91, the
+ * memory ferry mid-river, fade 1). `sketch` pins the 1821 ink amount (1 = all ink, 0.5 = half way; none = settled
+ * colour). The 2024 station shot is heavy (software GPU, close water reflection).
+ */
+const STORY_DIR = 'tests/snapshots/story-chapters';
+const STORY: { era: EraId; cam: string; name: string; sketch?: number; heavy?: boolean }[] = [
+  { era: '1821', cam: 'ride', name: '1821-ride-sketch1', sketch: 1 },
+  { era: '1821', cam: 'ride', name: '1821-ride-sketch05', sketch: 0.5 },
+  { era: '1821', cam: 'ride', name: '1821-ride' },
+  { era: '1821', cam: 'shore', name: '1821-shore' },
+  { era: '1821', cam: 'sky', name: '1821-sky' },
+  { era: '2024', cam: 'ride', name: '2024-ride' },
+  { era: '2024', cam: 'shore', name: '2024-shore' },
+  { era: '2024', cam: 'sky', name: '2024-sky' },
+  { era: '2024', cam: 'station', name: '2024-station', heavy: true },
+  { era: '2024', cam: 'bridge', name: '2024-bridge' },
+];
+for (const s of STORY) {
+  test(`story chapters: ${s.name}`, async ({ page }) => {
+    if (s.heavy) test.slow();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    const pin = s.sketch === undefined ? '' : `&sketch=${s.sketch}`;
+    await page.goto(`?era=${s.era}&cam=${s.cam}&t=${golden(s.era)}&c=${at(s.era, 'mid')}&freeze=1&q=medium${pin}`);
+    await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: s.heavy ? 300_000 : 90_000 });
+    await page.screenshot({ path: `${STORY_DIR}/${s.name}.png` });
+    expect(errors).toEqual([]);
+  });
+}
+
 test('default view: ride camera at golden hour, the ferry running', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -122,24 +155,38 @@ test('default view: ride camera at golden hour, the ferry running', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('2024 with ?ancon=0: no ferry, no errors, the memorial still builds', async ({ page }) => {
+declare global { interface Window { __SCENES__?: unknown[] } }
+/** three announces every Scene to a devtools hook; collect them to inspect the live materials. */
+const collectScenes = (page: import('@playwright/test').Page) => page.addInitScript(() => {
+  const w = window as unknown as { __SCENES__: unknown[]; __THREE_DEVTOOLS__: EventTarget };
+  w.__SCENES__ = []; w.__THREE_DEVTOOLS__ = new EventTarget();
+  w.__THREE_DEVTOOLS__.addEventListener('observe', (e) => { const d = (e as CustomEvent).detail; if (d?.isScene) w.__SCENES__.push(d); });
+});
+
+test('2024 with ?ancon=0: no ferry, no errors, the memorial still builds (its glow mesh is in the scene)', async ({ page }) => {
+  await collectScenes(page);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto('?era=2024&ancon=0&cam=ride&freeze=1&q=low');
   await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
   await page.evaluate(() => new Promise<void>((r) => { let i = 0; const f = () => (++i >= 10 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
+  const found = await page.evaluate(() => {
+    type M = { alphaHash: boolean; isMeshBasicMaterial?: boolean; vertexColors?: boolean; toneMapped?: boolean; side?: number };
+    type O = { isMesh?: boolean; material: M | M[] };
+    const seen = new Set<M>();
+    for (const s of window.__SCENES__ as { traverse(f: (o: O) => void): void }[]) s.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) seen.add(m); });
+    const all = [...seen];
+    // The infrastructure `glow` material (bulbs, candle): the only unlit, vertex-coloured, double-sided, un-tonemapped one.
+    return { memory: all.filter((m) => m.alphaHash).length, glow: all.filter((m) => m.isMeshBasicMaterial && m.vertexColors && m.toneMapped === false && m.side === 2).length };
+  });
+  expect(found.memory).toBe(0);   // no ferry, so nothing is in the memory look
+  expect(found.glow).toBe(1);     // the memorial's string lights and the museum candle
   expect(errors).toEqual([]);
 });
 
-declare global { interface Window { __SCENES__?: unknown[] } }
 test('2024 → 1975: the memory look stays in 2024; the 1975 ferry is solid again', async ({ page }) => {
-  // three announces every Scene to a devtools hook; collect them to inspect the live materials.
-  await page.addInitScript(() => {
-    const w = window as unknown as { __SCENES__: unknown[]; __THREE_DEVTOOLS__: EventTarget };
-    w.__SCENES__ = []; w.__THREE_DEVTOOLS__ = new EventTarget();
-    w.__THREE_DEVTOOLS__.addEventListener('observe', (e) => { const d = (e as CustomEvent).detail; if (d?.isScene) w.__SCENES__.push(d); });
-  });
+  await collectScenes(page);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

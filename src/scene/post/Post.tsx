@@ -30,6 +30,7 @@ function useSketch(fx: SketchEffect | null, sketch: boolean, pass: RefObject<Eff
     sketchClock.tick(Math.min(dt, 0.1), eraDip.opacity() > 0 || !window.__ANCON_READY__);
     const amount = useStore.getState().sketch ?? sketchClock.amount;
     fx.setAmount(amount);
+    // EffectGroup re-enables a freshly built pass for one frame; this corrects it in the next useFrame.
     if (pass.current) pass.current.enabled = amount > 0;
   });
 }
@@ -67,7 +68,7 @@ export function Post({ sun, ao, sketch, sketchLines }: { sun: Sun; ao: boolean; 
           sketchFx && sketchLines ? <EffectGroup key="sketch" ref={sketchPass}><primitive object={sketchFx} /></EffectGroup> : null,
           sketchFx && !sketchLines ? <primitive key="sketch-wash" object={sketchFx} /> : null,
           <Vignette key="vignette" offset={0.3} darkness={0.5} />,
-          // SMAA before grain so the edge detector doesn't chase film noise.
+          // postprocessing sorts convolution effects (SMAA) to the front of their merged pass, so SMAA runs first in it and never sees the grain.
           <SMAA key="smaa" />,
           <Noise key="noise" opacity={0.025} premultiply />,
         ] as (ReactElement | null)[]

@@ -10,3 +10,7 @@
 - `phase2b-before/` — frozen baseline taken before Phase 2b (dev shot script, not a spec). Kept for before/after comparison.
   `1986-mouth-morning.png` was added at the Phase 2b gate from a build of the baseline commit `9403740` (the
   `1984-mouth-dawn` framing is pre-dawn black, so a 7.2 h morning pair was added).
+- `story-chapters/` — written by `tests/e2e/world.spec.ts` (the "story chapters" tests): 1821 (Ride with `sketch=1`,
+  `sketch=0.5` and settled; Shore; Sky) and 2024 (Ride, Shore, Sky, Station, Bridge), golden hour, ferry frozen
+  mid-crossing, `q=medium`. Regenerate by running those tests (`-g "story chapters"`); the station shot is slow on the
+  software GPU. Taken with chromium build 1255.

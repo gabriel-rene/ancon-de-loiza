@@ -169,3 +169,27 @@ to the side (× `up`, so + is the upstream, bridge side).
   with the sketch pinned at 1 140.3 (+0.2 ms); Shore 159.4 → 140.3 (+0.9 ms). Low Ride 402.8 → 429.6 and Shore
   441.3 → 434.7 (noise; no extra pass on Low). 1840 Ride for reference: Medium 151.8, Low 400.6. No GPU leak over
   repeated ten-era cycles on Medium (the lines pass) or Low (the merged wash).
+
+## Tasks 1, 2, 3 and 6, tooling, user rulings (recorded in Task 10)
+
+- **Task 1:** `DOCK_STOPS` (load, unload seconds) for 1821 = {34, 23} and for 2024 = {20, 16}. Lone poler fix in
+  `crew.ts` (`polerWalkStart`): with no helmsman the walk now starts after the pole is lifted from the water, not 0.5 s
+  after the move ends (the pole top jumped 3 m in 0.1 s).
+- **Task 2:** `Era.note` is an always-visible line on the title card ("La barcaza dorada es un recuerdo." / "The golden
+  ferry is a memory."). `Era.summary` is never rendered and the facts panel is closed by default, so without the note a
+  first-time visitor would take the golden ferry for a real one.
+- **Task 3:** 2024 has 9 facts (the other eras have at most 6): the chapter carries more that is true and checkable.
+  The nursery's partner name was left out (S6 does not say what the partner is). S3 (El Adoquín) returned 403, so the
+  four S3 facts for 1821 rest on `docs/research/ancon-research.md`. Plée is given no role (S3 blocked; the research
+  gives none).
+- **Task 4:** `setGlow` floor 0.6 (glow colour = 0.6 + 1.8 × level) accepted; the museum colour test was narrowed to
+  the house walls.
+- **Task 6:** `suv20` and `hatch20` are bridge-only (excluded from the deck-slot test). Their shapes were accepted as
+  they are for the far bridge camera; rounder cars belong to the later "Look" job.
+- **Cut:** nothing in the spec was dropped from the build. Small things left out: the nursery partner's name (above),
+  one gate pillar (Task 4, the wall is closed there), a Plée role.
+- **Tooling:** the e2e runs and snapshots of this branch were produced with the installed chromium build 1255, not the
+  1243 that Playwright 1.63.0 expects (no download was made). The shots in `tests/snapshots/story-chapters/` come from
+  `tests/e2e/world.spec.ts` (the "story chapters" tests); the 2024 station shot is a `heavy` one (software GPU, slow).
+- **User rulings (2026-12-05):** the memory ferry is shown (not cut); the old bar and the steel canopy are gone in 2024
+  (the museum replaced them).
