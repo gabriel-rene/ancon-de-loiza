@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { PAD, padFrame, type LandingPad } from '../terrain/landingPads';
-import { rectsOverlap } from '../town/layout';
+import { rectsOverlap, toLocal } from '../town/layout';
 import { buildMemorial, MEMORIAL, memorialFootprint } from './memorial';
 import { corners, finish, makeBuilders, toWorld, triangleCount } from './parts';
 import { stationLayout } from './station';
@@ -36,13 +36,21 @@ describe('the memorial at the landing', () => {
   });
   test('a dark car: above the wheels, every car colour but the red tail lights is near-black (the glass too)', () => {
     // At golden hour a lighter glass band (0x36414c) caught the sun and read as a pickup's box (Task 11 art pass).
-    const b = makeBuilders(); buildMemorial(b, memorialFootprint(pad, 1), 0, () => 0.4);
+    // The car's box in footprint-local space (memorial.ts car(): lx 0.15, 1.62 wide, 3.6 long, wheels r 0.29, on the deck at MEMORIAL.deck).
+    const f = memorialFootprint(pad, 1), b = makeBuilders(); buildMemorial(b, f, 0, () => 0.4);
     const iron = finish(b).iron!, p = iron.attributes.position, c = iron.attributes.color;
-    let lightest = 0;
+    let lightest = 0, tail = 0, n = 0;
     for (let k = 0; k < p.count; k++) {
-      if (p.getY(k) < 1 || c.getX(k) > 0.2) continue;   // wheels below; tail lights are red
-      lightest = Math.max(lightest, c.getX(k), c.getY(k), c.getZ(k));
+      const [lx, lz] = toLocal(f, p.getX(k), p.getZ(k));
+      if (p.getY(k) <= MEMORIAL.deck + 2 * 0.29 + 0.01 || Math.abs(lx - 0.15) > 0.82 || Math.abs(lz) > 1.85) continue;   // the car above its wheels only
+      const r = c.getX(k), g = c.getY(k), bl = c.getZ(k);
+      if (r > 3 * Math.max(g, bl) && r > 0.05) {   // red: must be a tail light, on the car's rear face
+        expect(lz, 'red only on the rear face').toBeLessThan(-1.75); tail++; continue;
+      }
+      n++; lightest = Math.max(lightest, r, g, bl);
     }
+    expect(tail).toBeGreaterThan(0);
+    expect(n).toBeGreaterThan(50);
     expect(lightest).toBeGreaterThan(0);
     expect(lightest).toBeLessThan(0.03);
   });

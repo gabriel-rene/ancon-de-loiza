@@ -12,6 +12,13 @@ import { opaqueAO } from './opaqueAO';
 import { SketchEffect } from './SketchEffect';
 import { sketchClock } from './sketchClock';
 
+declare global {
+  interface Window {
+    /** ?debug=1, 1821 only: the sketch's live amount and whether its own pass (lines variant) is on; null = no own pass. */
+    __ANCON_SKETCH__?: { amount: number; pass: boolean | null };
+  }
+}
+
 /**
  * The 1821 sketch opening's driver (spec §6.3): arms the clock when the era becomes 1821 (not frozen, not reduced
  * motion), ticks it while the dip or the loading still covers the scene, cancels it on leaving 1821 or unmount, and
@@ -22,7 +29,8 @@ function useSketch(fx: SketchEffect | null, sketch: boolean, pass: RefObject<Eff
   useEffect(() => {
     if (!sketch) return;
     if (!useStore.getState().frozen && !prefersReducedMotion()) sketchClock.arm();
-    return () => sketchClock.cancel();
+    if (useStore.getState().debug) window.__ANCON_SKETCH__ = { amount: sketchClock.amount, pass: null };
+    return () => { sketchClock.cancel(); delete window.__ANCON_SKETCH__; };
   }, [sketch]);
   useFrame((_, dt) => {
     if (!fx) return;
@@ -32,6 +40,8 @@ function useSketch(fx: SketchEffect | null, sketch: boolean, pass: RefObject<Eff
     fx.setAmount(amount);
     // EffectGroup re-enables a freshly built pass for one frame; this corrects it in the next useFrame.
     if (pass.current) pass.current.enabled = amount > 0;
+    const dbg = window.__ANCON_SKETCH__;
+    if (dbg) { dbg.amount = amount; dbg.pass = pass.current ? pass.current.enabled : null; }
   });
 }
 

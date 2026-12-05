@@ -6,6 +6,7 @@ import { DOCK_STOPS } from '../../src/traffic/dockStops';
 import { fisherEvents } from '../../src/fauna/flyers';
 import { MANATEE, manateeTime } from '../../src/fauna/waterLife';
 import { MEMORY } from '../../src/ancon/memory';
+import { MEMORIAL } from '../../src/infrastructure/memorial';
 
 /** Output folder under tests/snapshots (SNAP_DIR=phase5-before for the baseline run). */
 const DIR = `tests/snapshots/${process.env.SNAP_DIR ?? 'phase5'}`;
@@ -173,15 +174,25 @@ test('2024 with ?ancon=0: no ferry, no errors, the memorial still builds (its gl
   await page.evaluate(() => new Promise<void>((r) => { let i = 0; const f = () => (++i >= 10 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
   const found = await page.evaluate(() => {
     type M = { alphaHash: boolean; isMeshBasicMaterial?: boolean; vertexColors?: boolean; toneMapped?: boolean; side?: number };
-    type O = { isMesh?: boolean; material: M | M[] };
-    const seen = new Set<M>();
-    for (const s of window.__SCENES__ as { traverse(f: (o: O) => void): void }[]) s.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) seen.add(m); });
-    const all = [...seen];
+    type G = { index: { count: number } | null; attributes: { position: { count: number } } };
+    type O = { isMesh?: boolean; material: M | M[]; geometry: G };
+    const seen = new Set<M>(), glowMeshes = new Set<O>();
     // The infrastructure `glow` material (bulbs, candle): the only unlit, vertex-coloured, double-sided, un-tonemapped one.
-    return { memory: all.filter((m) => m.alphaHash).length, glow: all.filter((m) => m.isMeshBasicMaterial && m.vertexColors && m.toneMapped === false && m.side === 2).length };
+    const isGlow = (m: M) => !!m.isMeshBasicMaterial && !!m.vertexColors && m.toneMapped === false && m.side === 2;
+    for (const s of window.__SCENES__ as { traverse(f: (o: O) => void): void }[]) s.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of [o.material].flat()) seen.add(m);
+      if ([o.material].flat().some(isGlow)) glowMeshes.add(o);
+    });
+    const all = [...seen];
+    const glowTris = [...glowMeshes].map((o) => (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3);
+    return { memory: all.filter((m) => m.alphaHash).length, glow: all.filter(isGlow).length, glowTris };
   });
   expect(found.memory).toBe(0);   // no ferry, so nothing is in the memory look
   expect(found.glow).toBe(1);     // the memorial's string lights and the museum candle
+  // One glow mesh, and the memorial's bulbs are in it: 8 triangles per bulb (the museum candle alone is 4).
+  expect(found.glowTris).toHaveLength(1);
+  expect(found.glowTris[0]).toBeGreaterThanOrEqual(MEMORIAL.bulbs * 8);
   expect(errors).toEqual([]);
 });
 
@@ -249,6 +260,59 @@ test('1821 sketch: ?sketch=1, 0.5 and none render differently; ink and paper are
   expect(one.sat).toBeLessThan(none.sat);
   expect(half.diff).toBeGreaterThan(5); expect(none.diff).toBeGreaterThan(5);   // three different pictures
   expect(Math.abs(half.luma - none.luma)).toBeGreaterThan(5);
+  expect(errors).toEqual([]);
+});
+
+test('1821 live (q=medium, not frozen): the sketch plays, ends with its pass off; leaving mid-sketch leaves no paper tint', async ({ page }) => {
+  // The lines variant's own pass and the clock that drives it, un-frozen: arm → play → 0 → pass disabled, and the
+  // driver's cancel when the era leaves 1821 mid-sketch. Polls the ?debug=1 read-out (window.__ANCON_SKETCH__), so
+  // a slow software GPU only makes it slower (the clock advances ≤ 0.1 s per frame).
+  test.setTimeout(900_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  type Sk = { amount: number; pass: boolean | null } | null;
+  const sketch = () => page.evaluate((): Sk => (window.__ANCON_SKETCH__ ? { ...window.__ANCON_SKETCH__ } : null));
+  const frames = (n: number) => page.evaluate((n) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+  const ready = () => page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 300_000 });
+  const url = '?era=1821&cam=shore&c=95&q=medium&debug=1';
+
+  // 1. On after the load card, in its own pass; paler and brighter than the settled chapter.
+  await page.goto(url);
+  await ready();
+  const s0 = await sketch();
+  expect(s0?.amount).toBeGreaterThan(0);
+  expect(s0?.pass).toBe(true);
+  const on = await page.screenshot();
+  const sOn = await sketch();   // the amount only falls, so the shot was taken at ≥ this
+  test.info().annotations.push({ type: 'sketch amount after the first shot', description: String(sOn?.amount) });
+  await page.waitForFunction(() => window.__ANCON_SKETCH__?.amount === 0, null, { timeout: 300_000, polling: 250 });
+  await frames(3);
+  expect(await sketch()).toEqual({ amount: 0, pass: false });   // settled: the sketch pass is disabled
+  const off = await page.screenshot();
+  const [mOn, mOff] = await measure(page, [on, off]);
+  if (sOn!.amount >= 0.5) {
+    expect(mOn.luma).toBeGreaterThan(mOff.luma + 5);   // paper over the golden-hour scene
+    expect(mOn.sat).toBeLessThan(mOff.sat);
+  }
+
+  // 2. Step to 1840 while the sketch plays: at the bottom of the dip the sketch is gone, and 1840 shows no paper tint.
+  await page.goto(url);
+  await ready();
+  await page.waitForFunction(() => { const s = window.__ANCON_SKETCH__; return !!s && s.amount > 0 && s.amount < 0.95; }, null, { timeout: 300_000, polling: 100 });
+  await page.keyboard.press('ArrowRight');
+  await page.waitForURL(/era=1840/);
+  await page.waitForFunction(() => window.__ANCON_SKETCH__ === undefined, null, { timeout: 300_000, polling: 250 });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.era-dip')!).visibility === 'hidden', null, { timeout: 300_000, polling: 250 });
+  await frames(3);
+  const left = await page.screenshot();
+  await page.goto(page.url());   // the same 1840 view, loaded fresh (no sketch can exist here)
+  await ready();
+  expect(await sketch()).toBeNull();
+  const fresh = await page.screenshot();
+  const [mFresh, mLeft] = await measure(page, [fresh, left]);
+  expect(Math.abs(mLeft.luma - mFresh.luma)).toBeLessThan(5);
+  expect(mLeft.sat).toBeGreaterThan(mFresh.sat * 0.9);
   expect(errors).toEqual([]);
 });
 

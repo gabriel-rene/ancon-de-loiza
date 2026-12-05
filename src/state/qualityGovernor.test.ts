@@ -51,3 +51,14 @@ test('after the first check passed, a pause returns to watching, not to a new fi
   run(g, GOV.settle + 0.1, 35);
   expect(g.stage).toBe('watch');
 });
+test('paused after the first check (the 1821 sketch playing): settle while paused, and for the settle time after', () => {
+  const g = new QualityGovernor('medium');
+  run(g, GOV.settle + GOV.first + 0.1, 50);
+  expect(g.stage).toBe('watch');
+  expect(run(g, 6, 20, true)).toBe(0);            // a slow 6 s sketch never counts
+  expect(g.stage).toBe('settle');
+  run(g, GOV.settle - 0.1, 20);
+  expect(g.stage).toBe('settle');
+  run(g, 0.2, 20);
+  expect(g.stage).toBe('watch');
+});
