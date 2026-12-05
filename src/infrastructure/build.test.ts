@@ -48,25 +48,27 @@ describe('one era of infrastructure', () => {
       expect(i.dryAt(x, z)).toBe(true);
     }
   });
-  test('the museum house is painted lighter than the 1980s one', () => {
-    // Area-weighted mean luminance of the concrete part's vertex colours over the Cortijo house and its yard wall
-    // (triangles whose centroid lies on the house footprint; non-indexed: one triangle per 3 vertices).
+  test('the museum house walls are painted lighter than the 1980s ones', () => {
+    // Area-weighted mean luminance of the concrete triangles on the house's walls: centroid on the house footprint and
+    // between the yard wall's top (≈ 1.45 m over the ground) and the fascia (≈ 3.04 m). Non-indexed: 3 vertices a triangle.
     const mean = (id: '1986' | '2024') => {
-      const o = buildInfrastructure(input(getEra(id))), g = o.parts.concrete!, p = g.attributes.position, c = g.attributes.color;
-      const h = o.station.house!, a = new Vector3(), b = new Vector3(), d = new Vector3(), m = new Vector3();
+      const i = input(getEra(id)), o = buildInfrastructure(i), g = o.parts.concrete!, p = g.attributes.position, c = g.attributes.color;
+      const h = o.station.house!, gmax = Math.max(...[...corners(h), h.c].map(([x, z]) => i.groundAt(x, z)));
+      const a = new Vector3(), b = new Vector3(), d = new Vector3(), m = new Vector3();
       let l = 0, w = 0;
       for (let k = 0; k < p.count; k += 3) {
         a.fromBufferAttribute(p, k); b.fromBufferAttribute(p, k + 1); d.fromBufferAttribute(p, k + 2);
-        m.copy(a).add(b).add(d).divideScalar(3).sub(new Vector3(h.c[0], 0, h.c[1]));
+        m.copy(a).add(b).add(d).divideScalar(3).sub(new Vector3(h.c[0], gmax, h.c[1]));
         const lx = m.x * Math.cos(h.yaw) - m.z * Math.sin(h.yaw), lz = m.x * Math.sin(h.yaw) + m.z * Math.cos(h.yaw);
-        if (Math.abs(lx) > h.hx + 0.4 || Math.abs(lz) > h.hz + 0.4) continue;
+        if (Math.abs(lx) > h.hx + 0.4 || Math.abs(lz) > h.hz + 0.4 || m.y < 1.6 || m.y > 2.9) continue;
         b.sub(a); d.sub(a);
         const area = b.cross(d).length() / 2;
         l += area * (0.2126 * c.getX(k) + 0.7152 * c.getY(k) + 0.0722 * c.getZ(k)); w += area;
       }
+      expect(w).toBeGreaterThan(20);   // the walls, not a stray piece
       return l / w;
     };
-    expect(mean('2024')).toBeGreaterThan(mean('1986'));
+    expect(mean('2024')).toBeGreaterThan(mean('1986') + 0.03);
   });
   test('deterministic', () => {
     const a = buildInfrastructure(input(getEra('1975'))), b = buildInfrastructure(input(getEra('1975')));

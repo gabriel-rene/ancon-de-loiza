@@ -5,7 +5,7 @@ import type { XZ } from '../data/geo/types';
 import { padFrame, padPoint, type LandingPad } from '../terrain/landingPads';
 import { cellRng } from '../vegetation/rng';
 import type { DirtPatch } from './groundMask';
-import { buildMuseumYard, MUSEUM_PAINT, museumYard, type MuseumYard } from './museum';
+import { buildMuseumYard, fitMuseum, MUSEUM_PAINT, museumYard, type MuseumYard } from './museum';
 import { box, corners, dirtOf, fitInland, fp, groundRange, toWorld, type Builders, type Footprint, type GroundAt } from './parts';
 import { regionAspect, regionUv, type SignRegion } from './signAtlas';
 
@@ -52,12 +52,17 @@ export function upstreamSign(pad: LandingPad, bridge: readonly XZ[]): 1 | -1 {
 export function stationLayout(p: LandingPad, look: StationLook, neighbourGone: boolean, up: 1 | -1, dryAt: (x: number, z: number) => boolean): StationLayout {
   // `museum` keeps the concrete house footprint and the street dirt, without the bar or the canopy (2024).
   const down = -up as 1 | -1, concrete = look === 'concrete' || look === 'concreteCanopy' || look === 'museum';
-  let house: Footprint | null = null, bar: Footprint | null = null, shelter: Footprint | null = null;
+  let house: Footprint | null = null, bar: Footprint | null = null, shelter: Footprint | null = null, yard: MuseumYard | null = null;
   if (look === 'none') { /* 1821: no station */ }
   else if (look === 'shelter') [shelter] = fitInland(p, [fp(p, 9, down * 8, 2, 1.5)], dryAt);
   // The concrete house's footprint takes in its front yard, on the ramp side: the house faces the street that
   // runs down past it to the ramp (photo 4), leaving that street's width between the yard wall and the canopy.
-  else [house] = fitInland(p, [concrete ? fp(p, 11.5, up * 15.6, 3.5, 3 + YARD / 2 + 0.1) : fp(p, 11.5, up * 14.8, 3.5, 3)], dryAt);
+  else {
+    const at = concrete ? fp(p, 11.5, up * 15.6, 3.5, 3 + YARD / 2 + 0.1) : fp(p, 11.5, up * 14.8, 3.5, 3);
+    // The museum house slides inland together with its yard (museum.ts), so they never overlap.
+    if (look === 'museum') { [house] = fitMuseum(p, up, at, dryAt); yard = museumYard(p, up, at, dryAt); }
+    else [house] = fitInland(p, [at], dryAt);
+  }
   if (look === 'concrete' || look === 'concreteCanopy') [bar] = fitInland(p, [fp(p, 7, down * 14.3, 3, 6.7)], dryAt);
   // Its river-side posts stand beside the shore view's eye (a ≈ 14), not in front of it (views.ts).
   const canopy = look === 'concreteCanopy' ? fp(p, 15, 0, 4, 6.6) : null;
@@ -70,7 +75,6 @@ export function stationLayout(p: LandingPad, look: StationLook, neighbourGone: b
   if (canopy) dirt.push(dirtOf(canopy, 0.5));
   if (shelter) dirt.push(dirtOf(shelter, 1.5));
   if (neighbourGone) dirt.push(dirtOf(neighbour, 1));
-  const yard = look === 'museum' && house ? museumYard(p, up, house, dryAt) : null;
   if (yard) dirt.push(dirtOf(yard.buren, 0.8), dirtOf(yard.vivero, 1));
   return { house, bar, canopy, shelter, neighbour, yard, dirt, up };
 }

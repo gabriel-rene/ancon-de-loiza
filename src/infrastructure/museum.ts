@@ -24,17 +24,28 @@ const BUREN_H = 0.8, CONTAINER_H = 2.6;
 /**
  * Pad-frame positions (a inland, v × up to the side), see the rulings note: the burén just riverward of the house,
  * the vivero riverward and upstream of it, the container at the upstream edge, end-on to the river so it does
- * not hide the house (all ≥ 0.5 m apart). They slide inland together off wet ground. The curb runs the yard
- * wall's full length, outside it, on the street (−up) side.
+ * not hide the house (all ≥ 0.5 m apart).
+ */
+const yardSpots = (p: LandingPad, up: 1 | -1): Footprint[] => [
+  fp(p, 6.5, up * 13, 0.9, 0.6),
+  fp(p, 2.5, up * 16, 2.5, 2),
+  fp(p, 4.4, up * 19.9, 3.05, 1.22),
+];
+/**
+ * The house (its footprint before any slide) and the yard items slid inland off wet ground as one group, so they
+ * never drift into each other: [house, burén, vivero, container]. stationLayout places the museum house with this.
+ */
+export const fitMuseum = (p: LandingPad, up: 1 | -1, house: Footprint, dryAt: (x: number, z: number) => boolean): Footprint[] =>
+  fitInland(p, [house, ...yardSpots(p, up)], dryAt);
+
+/**
+ * The yard for the house footprint `house` (before any slide; see fitMuseum). The curb runs the yard wall's full
+ * length, outside it, on the street (−up) side of the slid house.
  */
 export function museumYard(p: LandingPad, up: 1 | -1, house: Footprint, dryAt: (x: number, z: number) => boolean): MuseumYard {
-  const [buren, vivero, container] = fitInland(p, [
-    fp(p, 6.5, up * 13, 0.9, 0.6),
-    fp(p, 2.5, up * 16, 2.5, 2),
-    fp(p, 4.4, up * 20.2, 3.05, 1.22),
-  ], dryAt);
-  const zs = -up, [cx, cz] = toWorld(house, 0, zs * (house.hz + 0.08));   // the yard wall's street face is at hz − 0.02
-  return { buren, vivero, container, curb: { c: [cx, cz], yaw: house.yaw, hx: house.hx, hz: 0.1 } };
+  const [h, buren, vivero, container] = fitMuseum(p, up, house, dryAt);
+  const zs = -up, [cx, cz] = toWorld(h, 0, zs * (h.hz + 0.08));   // the yard wall's street face is at hz − 0.02
+  return { buren, vivero, container, curb: { c: [cx, cz], yaw: h.yaw, hx: h.hx, hz: 0.1 } };
 }
 
 /** A geometry turned with the footprint and moved to footprint-local (lx, y, lz). */

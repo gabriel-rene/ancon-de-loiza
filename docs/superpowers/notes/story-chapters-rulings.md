@@ -17,12 +17,14 @@ to the side (× `up`, so + is the upstream, bridge side).
     riverward of the house (0.6 m clear of it), off to the ramp side of the vivero, so both read from the river.
   - Vivero `(4, 18)` → `(2.5, 16)`: to make room for the container at the upstream edge of the clearing; it stays
     between the house and the river.
-  - Container `(6.5, 20.5)`, length across the bank (hx 1.22, hz 3.05) → `(4.4, 20.2)`, length along it (hx 3.05,
+  - Container `(6.5, 20.5)`, length across the bank (hx 1.22, hz 3.05) → `(4.4, 19.9)`, length along it (hx 3.05,
     hz 1.22), doors to the river. The brief's spot overlapped the vivero and reached 23.6 m from the clearing
     centre (limit 22). A first fix at `(−0.3, 17.3)` cleared both but stood as a long red wall at the water's
     edge, in front of the house in the station view (`station-2024.png`). End-on at the upstream edge it no longer
-    hides the house, and it is still behind the burén.
-  - All three items are ≥ 0.5 m apart and clear of the house; in 2024 none needed the inland slide (`fitInland`).
+    hides the house, and it is still behind the burén. Review round 1 moved it 0.3 m toward the ramp (v 20.2 → 19.9),
+    so its far corner is 0.37 m inside the clearing (was 0.08 m); the vivero gap is 0.68 m.
+  - All three items are ≥ 0.5 m apart and clear of the house. The house and the yard slide inland as one group
+    (`fitMuseum`), so wet ground can never push the yard into the house (review round 1). In 2024 nothing slides.
     The gate side of the house (the street, −up of the yard wall) has no yard items.
 - The curb: 0.15 m high, 0.2 m wide, outside the street face of the yard wall, the wall's full length.
 - Colour changes (golden-hour art check, t = 18.5): coral `0xe2674a` → `0xee8f7a`; it read as deep brick red in
@@ -34,6 +36,10 @@ to the side (× `up`, so + is the upstream, bridge side).
   0.6 + 1.8 × level. At midday the flame shows as a pale dab, not a black speck. At night (level 1, sun ≤ 0°) it
   passes the bloom threshold. Level = 1 − smoothstep(0°, 12°, sun elevation). The flame is two crossed quads,
   4 triangles, double-sided.
-- The colour test compares the concrete part's area-weighted mean luminance on the house footprint (house and
-  yard wall), not the whole part. Over the whole part, the bar's cream walls and the canopy's white columns
+- The colour test compares the area-weighted mean luminance of the house's walls only: concrete triangles on the
+  house footprint, between the yard wall's top and the fascia. It is 0.833 in 2024 against 0.788 in 1986, and the
+  test asks for a margin of 0.03. Over the whole concrete part, the bar's cream walls and the canopy's white columns
   (gone in 2024) outweigh the house paint.
+- Coral re-checked in review round 1, close up at 18.5 h and at noon. `0xee8f7a` reads salmon-coral in golden
+  light and salmon-pink at noon. `0xec876a` (less blue) was coral at noon but orange in golden light. Kept
+  `0xee8f7a`, because golden hour is the main look.
