@@ -5,7 +5,10 @@ import type { InfraMaterialId } from './parts';
 import { paintConcrete, paintRoad, paintSigns, paintThatch, paintZinc } from './textures';
 
 let cache: Record<InfraMaterialId, THREE.Material> | null = null;
-/** Built once for the app's life. Wood and iron are the vessel's own (weathered plank map, dark iron); `sign` is the lettering atlas. */
+/**
+ * Built once for the app's life. Wood and iron are the vessel's own (weathered plank map, dark iron); `sign` is the
+ * lettering atlas; `glow` is unlit, for flames and bulbs (their tint is the vertex colour; setGlow sets the strength).
+ */
 export function infraMaterials() {
   const v = vesselMaterials();
   if (cache) return cache;
@@ -18,8 +21,19 @@ export function infraMaterials() {
     concrete: new THREE.MeshStandardMaterial({ map: canvasTexture(paintConcrete()), vertexColors: true, roughness: 0.92 }),
     zinc: new THREE.MeshStandardMaterial({ map: canvasTexture(paintZinc()), vertexColors: true, roughness: 0.55, metalness: 0.4 }),
     thatch: new THREE.MeshStandardMaterial({ map: canvasTexture(paintThatch()), vertexColors: true, roughness: 1 }),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide }),
   };
+  setGlow(glowLevel);
   return cache;
+}
+
+/** Glow strength: a lit flame by day is a pale dab (DAY); at night it passes the bloom threshold (NIGHT ≈ 1.6, Post.tsx). */
+const GLOW = { day: 0.6, night: 2.4 };
+let glowLevel = 0;
+/** 0 (midday) … 1 (dusk and night): scales every `glow` piece (the candle; later the festoon bulbs) at once. */
+export function setGlow(level: number) {
+  glowLevel = THREE.MathUtils.clamp(level, 0, 1);
+  if (cache) (cache.glow as THREE.MeshBasicMaterial).color.setScalar(GLOW.day + (GLOW.night - GLOW.day) * glowLevel);
 }
 
 const roads = new Map<RoadSurface, THREE.MeshStandardMaterial>();

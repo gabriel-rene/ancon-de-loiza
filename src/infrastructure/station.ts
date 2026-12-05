@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { WOOD, type PartBuilder } from '../ancon/vessels/common';
 import type { StationLook } from '../data/eras';
 import type { XZ } from '../data/geo/types';
-import { padFrame, padPoint, padYaw, type LandingPad } from '../terrain/landingPads';
+import { padFrame, padPoint, type LandingPad } from '../terrain/landingPads';
 import { cellRng } from '../vegetation/rng';
 import type { DirtPatch } from './groundMask';
-import { corners, toWorld, type Builders, type Footprint, type GroundAt } from './parts';
+import { buildMuseumYard, MUSEUM_PAINT, museumYard, type MuseumYard } from './museum';
+import { box, corners, dirtOf, fitInland, fp, groundRange, toWorld, type Builders, type Footprint, type GroundAt } from './parts';
 import { regionAspect, regionUv, type SignRegion } from './signAtlas';
 
 /**
@@ -15,10 +16,13 @@ import { regionAspect, regionUv, type SignRegion } from './signAtlas';
  * the ramp from 1984 (the 1970s–80s photos; see eras.ts). Upstream, by the water, the neighbour's wooden house
  * that the bridge removed (1935–75; bare dirt after). Positions and sizes are inferred; everything sits inside
  * the landing clearing (≤ 22 m from its centre) and only the canopy reaches over the pad, on posts beside it.
+ * In 2024 the house is the Casa Museo Cortijo, in its museum paint, with a yard (museum.ts); bar and canopy are gone.
  * Footprint local +X points inland (yaw = padYaw), local +Z = the pad's lateral axis.
  */
 export interface StationLayout {
   house: Footprint | null; bar: Footprint | null; canopy: Footprint | null; shelter: Footprint | null; neighbour: Footprint;
+  /** The museum's yard (2024 only). */
+  yard: MuseumYard | null;
   dirt: DirtPatch[];
   /** +1 when the upstream (bridge) side is the pad's +lateral side. */
   up: 1 | -1;
@@ -36,19 +40,9 @@ const BAR = { half: 1.0, eaveFront: 2.9, eaveBack: 3.35, room: 4.6, over: 0.8 };
 /** The Cortijo house's front yard, between the house and the street (m). */
 const YARD = 2.2;
 
-const fp = (p: LandingPad, a: number, v: number, hx: number, hz: number): Footprint => ({ c: padPoint(p, a, v), yaw: padYaw(p), hx, hz });
-/** Slide a group of footprints inland (1 m steps, ≤ 10 m) until every corner is on dry ground. */
-function fitInland(p: LandingPad, group: Footprint[], dryAt: (x: number, z: number) => boolean): Footprint[] {
-  for (let s = 0; s <= 10; s++) {
-    const moved = group.map((f) => ({ ...f, c: [f.c[0] + p.inland[0] * s, f.c[1] + p.inland[1] * s] as XZ }));
-    if (moved.every((f) => corners(f).every(([x, z]) => dryAt(x, z)))) return moved;
-  }
-  return group;
-}
 /** Trodden dirt over the pad-frame rectangle a0..a1 inland, v0..v1 lateral. */
 const padDirt = (p: LandingPad, a0: number, a1: number, v0: number, v1: number): DirtPatch =>
   ({ c: padPoint(p, (a0 + a1) / 2, (v0 + v1) / 2), axis: [p.inland[0], p.inland[1]], hu: (a1 - a0) / 2, hv: Math.abs(v1 - v0) / 2 });
-const dirtOf = (f: Footprint, pad: number): DirtPatch => ({ c: f.c, axis: [Math.cos(f.yaw), -Math.sin(f.yaw)], hu: f.hx + pad, hv: f.hz + pad });
 
 export function upstreamSign(pad: LandingPad, bridge: readonly XZ[]): 1 | -1 {
   const a = bridge[0], b = bridge[bridge.length - 1];
@@ -76,19 +70,13 @@ export function stationLayout(p: LandingPad, look: StationLook, neighbourGone: b
   if (canopy) dirt.push(dirtOf(canopy, 0.5));
   if (shelter) dirt.push(dirtOf(shelter, 1.5));
   if (neighbourGone) dirt.push(dirtOf(neighbour, 1));
-  return { house, bar, canopy, shelter, neighbour, dirt, up };
+  const yard = look === 'museum' && house ? museumYard(p, up, house, dryAt) : null;
+  if (yard) dirt.push(dirtOf(yard.buren, 0.8), dirtOf(yard.vivero, 1));
+  return { house, bar, canopy, shelter, neighbour, yard, dirt, up };
 }
 
 // ---- pieces (footprint-local x, y, z → world) ----
 type B = Builders;
-const box = (b: B['wood'], f: Footprint, size: [number, number, number], lx: number, y: number, lz: number, color: number, rotZ = 0) => {
-  const [x, z] = toWorld(f, lx, lz);
-  b.box(size, [x, y, z], color, rotZ, f.yaw);
-};
-const groundRange = (f: Footprint, g: GroundAt) => {
-  const hs = corners(f).map(([x, z]) => g(x, z)).concat(g(f.c[0], f.c[1]));
-  return [Math.min(...hs), Math.max(...hs)];
-};
 
 /** Posts from 0.3 m inside the ground up to `top`, on a 3 × 2 grid. */
 function posts(b: B['wood'], f: Footprint, g: GroundAt, top: number, color: number, s = 0.22) {
@@ -253,23 +241,29 @@ function canopy(b: B, f: Footprint, g: GroundAt) {
   for (const t of [-1, 1]) box(b.iron, f, [0.02, top - deep - by - bh / 2, 0.02], bx, (top - deep + by + bh / 2) / 2, t * bw * 0.4, PAINT.gate);
 }
 
+/** The Cortijo house's colours: the 1980s photos, and the Casa Museo Cortijo of today (S6). */
+const HOUSE_PAINT = {
+  eighties: { wall: PAINT.houseCream, fascia: PAINT.fascia, yard: PAINT.orange, cap: PAINT.white, pillar: PAINT.white },
+  museum: { wall: MUSEUM_PAINT.wall, fascia: MUSEUM_PAINT.trim, yard: MUSEUM_PAINT.coral, cap: MUSEUM_PAINT.coral, pillar: MUSEUM_PAINT.coral },
+} as const;
 /**
  * The Cortijo house in concrete (1960s; the photos' 1980s look): cream walls, an orange-red fascia, a striped
  * awning over the barred porch, white jalousie windows towards the river, a small room on the roof, and a front
  * yard wall in orange-red with white pillars, a wire gate and a red iron gate. Its front faces the street
  * (local +Z × zs), with the louvred window at the inland end and the porch towards the river (photo 4); the
- * footprint takes in the yard.
+ * footprint takes in the yard. In `museum` paint (2024, S6): white walls, an orange roof edge, coral yard wall,
+ * caps and pillars; no awning and no iron gate (the wall runs on where it stood).
  */
-function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1) {
-  const [gmin, gmax] = groundRange(f, g), floor = gmax + 0.3, H = 2.8, top = floor + H;
+function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1, paint: keyof typeof HOUSE_PAINT) {
+  const [gmin, gmax] = groundRange(f, g), floor = gmax + 0.3, H = 2.8, top = floor + H, c = HOUSE_PAINT[paint], museum = paint === 'museum';
   const hz = f.hz - YARD / 2, cz = -zs * YARD / 2, front = cz + zs * hz, back = cz - zs * hz;   // house body
   box(b.concrete, f, [2 * f.hx + 0.3, floor - gmin + 0.3, 2 * hz + 0.3], 0, (floor + gmin - 0.3) / 2, cz, 0xb9b4a8);   // plinth
-  for (const lz of [front - zs * 0.1, back + zs * 0.1]) box(b.concrete, f, [2 * f.hx, H, 0.2], 0, floor + H / 2, lz, PAINT.houseCream);
-  for (const s of [-1, 1]) box(b.concrete, f, [0.2, H, 2 * hz - 0.4], s * (f.hx - 0.1), floor + H / 2, cz, PAINT.houseCream);
+  for (const lz of [front - zs * 0.1, back + zs * 0.1]) box(b.concrete, f, [2 * f.hx, H, 0.2], 0, floor + H / 2, lz, c.wall);
+  for (const s of [-1, 1]) box(b.concrete, f, [0.2, H, 2 * hz - 0.4], s * (f.hx - 0.1), floor + H / 2, cz, c.wall);
   box(b.concrete, f, [2 * f.hx + 0.5, 0.2, 2 * hz + 0.5], 0, top + 0.1, cz, 0xd8d2c4);   // flat roof
   for (const s of [-1, 1]) {
-    box(b.concrete, f, [2 * f.hx + 0.6, 0.32, 0.12], 0, top + 0.1, cz + s * (hz + 0.28), PAINT.fascia);
-    box(b.concrete, f, [0.12, 0.32, 2 * hz + 0.6], s * (f.hx + 0.28), top + 0.1, cz, PAINT.fascia);
+    box(b.concrete, f, [2 * f.hx + 0.6, 0.32, 0.12], 0, top + 0.1, cz + s * (hz + 0.28), c.fascia);
+    box(b.concrete, f, [0.12, 0.32, 2 * hz + 0.6], s * (f.hx + 0.28), top + 0.1, cz, c.fascia);
   }
   // Front: the porch, a dark recess behind an iron grille, towards the river; a jalousie window at the inland end.
   const px = -0.5, pw = 3.6;
@@ -278,10 +272,12 @@ function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1) {
   for (const y of [floor + 0.05, floor + 1.15, floor + 2.28]) box(b.iron, f, [pw, 0.05, 0.04], px, y, front + zs * 0.06, PAINT.gate);
   box(b.wood, f, [0.9, 1.15, 0.03], f.hx - 0.9, floor + 1.55, front + zs * 0.015, PAINT.dark);
   for (let k = 0; k < 7; k++) box(b.concrete, f, [0.86, 0.035, 0.1], f.hx - 0.9, floor + 1.06 + k * 0.165, front + zs * 0.06, PAINT.white);
-  const aw = 4.4, ad = 1.3, lay = 0.45, ay = top - 0.3;
-  decal(b.sign, f, 'stripes', aw, ad, px, ay - (ad / 2) * Math.sin(lay), front + zs * (ad / 2) * Math.cos(lay), faceZ(zs), lay);
-  decal(b.sign, f, 'stripes', aw, 0.24, px, ay - ad * Math.sin(lay) - 0.12, front + zs * ad * Math.cos(lay), faceZ(zs));
-  for (const t of [-1, 1]) strut(b.iron, f, [px + (t * aw) / 2, floor + 1.9, front], [px + (t * aw) / 2, ay - ad * Math.sin(lay), front + zs * ad * Math.cos(lay)], 0.03, PAINT.gate);
+  if (!museum) {   // the striped awning (gone by 2024)
+    const aw = 4.4, ad = 1.3, lay = 0.45, ay = top - 0.3;
+    decal(b.sign, f, 'stripes', aw, ad, px, ay - (ad / 2) * Math.sin(lay), front + zs * (ad / 2) * Math.cos(lay), faceZ(zs), lay);
+    decal(b.sign, f, 'stripes', aw, 0.24, px, ay - ad * Math.sin(lay) - 0.12, front + zs * ad * Math.cos(lay), faceZ(zs));
+    for (const t of [-1, 1]) strut(b.iron, f, [px + (t * aw) / 2, floor + 1.9, front], [px + (t * aw) / 2, ay - ad * Math.sin(lay), front + zs * ad * Math.cos(lay)], 0.03, PAINT.gate);
+  }
   // River side: two white jalousie windows (louvres).
   for (const lz of [cz - hz / 2, cz + hz / 2]) {
     box(b.wood, f, [0.03, 1.15, 0.95], -f.hx - 0.015, floor + 1.55, lz, PAINT.dark);
@@ -294,24 +290,27 @@ function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1) {
   // The small room on the roof, at the back corner towards the river.
   const rx = -f.hx + 1.3, rz = back + zs * 1.2, rh = 2.0;
   box(b.concrete, f, [2.2, rh, 2.0], rx, top + 0.2 + rh / 2, rz, PAINT.white);
-  box(b.concrete, f, [2.5, 0.22, 2.3], rx, top + 0.2 + rh + 0.11, rz, PAINT.fascia);
+  box(b.concrete, f, [2.5, 0.22, 2.3], rx, top + 0.2 + rh + 0.11, rz, c.fascia);
   box(b.wood, f, [0.04, 0.8, 0.7], rx - 1.12, top + 1.3, rz, PAINT.dark);
-  // Yard wall along the street: orange-red, white caps and pillars; a wire gate and a red iron gate.
+  // Yard wall along the street: orange-red, white caps and pillars; a wire gate and a red iron gate (museum: coral
+  // wall, caps and pillars, the wall closed where the iron gate stood).
   const wz = zs * (f.hz - 0.12), wh = 1.0, gate = [f.hx - 1.2, 1.4] as const, iron = [-f.hx + 1.1, 1.8] as const;
-  const runs: [number, number][] = [[iron[0] + iron[1] / 2, gate[0] - gate[1] / 2], [gate[0] + gate[1] / 2, f.hx]];
+  const start = museum ? -f.hx : iron[0] + iron[1] / 2;
+  const runs: [number, number][] = [[start, gate[0] - gate[1] / 2], [gate[0] + gate[1] / 2, f.hx]];
   for (const [x0, x1] of runs) {
-    box(b.concrete, f, [x1 - x0, wh, 0.2], (x0 + x1) / 2, floor + wh / 2 - 0.15, wz, PAINT.orange);
-    box(b.concrete, f, [x1 - x0, 0.06, 0.26], (x0 + x1) / 2, floor + wh - 0.12, wz, PAINT.white);
+    box(b.concrete, f, [x1 - x0, wh, 0.2], (x0 + x1) / 2, floor + wh / 2 - 0.15, wz, c.yard);
+    box(b.concrete, f, [x1 - x0, 0.06, 0.26], (x0 + x1) / 2, floor + wh - 0.12, wz, c.cap);
   }
   for (const s of [-1, 1]) {   // side walls back to the house
     const lz = (wz + front) / 2, len = Math.abs(wz - front);
-    box(b.concrete, f, [0.2, wh, len], s * (f.hx - 0.1), floor + wh / 2 - 0.15, lz, PAINT.orange);
+    box(b.concrete, f, [0.2, wh, len], s * (f.hx - 0.1), floor + wh / 2 - 0.15, lz, c.yard);
   }
-  for (const lx of [-f.hx + 0.1, iron[0] + iron[1] / 2 + 0.16, 0, gate[0] - gate[1] / 2 - 0.16, gate[0] + gate[1] / 2 + 0.16, f.hx - 0.1])
-    box(b.concrete, f, [0.32, wh + 0.3, 0.32], lx, floor + (wh + 0.3) / 2 - 0.15, wz, PAINT.white);
+  const pillars = museum ? [-f.hx + 0.1, 0, gate[0] - gate[1] / 2 - 0.16, gate[0] + gate[1] / 2 + 0.16, f.hx - 0.1]
+    : [-f.hx + 0.1, iron[0] + iron[1] / 2 + 0.16, 0, gate[0] - gate[1] / 2 - 0.16, gate[0] + gate[1] / 2 + 0.16, f.hx - 0.1];
+  for (const lx of pillars) box(b.concrete, f, [0.32, wh + 0.3, 0.32], lx, floor + (wh + 0.3) / 2 - 0.15, wz, c.pillar);
   for (const y of [floor + 0.05, floor + 1.2]) box(b.iron, f, [gate[1], 0.04, 0.04], gate[0], y, wz, PAINT.gate);
   for (let k = 0; k <= 7; k++) box(b.iron, f, [0.02, 1.15, 0.02], gate[0] - gate[1] / 2 + (k * gate[1]) / 7, floor + 0.62, wz, PAINT.gate);
-  box(b.iron, f, [iron[1], 1.5, 0.05], iron[0], floor + 0.6, wz, PAINT.fascia);
+  if (!museum) box(b.iron, f, [iron[1], 1.5, 0.05], iron[0], floor + 0.6, wz, PAINT.fascia);
 }
 
 function shelter(b: B, f: Footprint, g: GroundAt) {
@@ -327,9 +326,11 @@ function shelter(b: B, f: Footprint, g: GroundAt) {
 export function buildStation(b: B, lay: StationLayout, look: StationLook, neighbour: boolean, g: GroundAt, seed: number) {
   const r = cellRng(seed, 3, 5501);
   if (lay.shelter) shelter(b, lay.shelter, g);
-  if (lay.house && (look === 'concrete' || look === 'concreteCanopy' || look === 'museum')) casaCortijo(b, lay.house, g, (-lay.up) as 1 | -1);
+  if (lay.house && (look === 'concrete' || look === 'concreteCanopy' || look === 'museum'))
+    casaCortijo(b, lay.house, g, (-lay.up) as 1 | -1, look === 'museum' ? 'museum' : 'eighties');
   else if (lay.house) woodHouse(b, lay.house, g, look === 'woodThatch' ? WOOD.base.getHex() : PAINT.teal, look === 'woodThatch' ? 'thatch' : 'zinc', r);
   if (lay.bar) bar(b, lay.bar, g, lay.up, !lay.canopy);
   if (lay.canopy) canopy(b, lay.canopy, g);
   if (neighbour) woodHouse(b, lay.neighbour, g, PAINT.pink, 'zinc', r);
+  if (lay.yard) buildMuseumYard(b, lay.yard, g);
 }

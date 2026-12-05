@@ -27,7 +27,7 @@ export function World() {
       <Backdrop />
       <Terrain near={near} far={far} shadows={q.shadowMap > 0} sun={sun} />
       <Vegetation near={near} far={far} era={era} q={q} bankOffset={era.river.bankOffset.value} />
-      <Infrastructure near={near} era={era} castShadow={q.shadowMap > 0} />
+      <Infrastructure near={near} era={era} castShadow={q.shadowMap > 0} sun={sun} />
       <Town near={near} era={era} castShadow={q.shadowMap > 0} />
       <Fauna near={near} era={era} q={q} castShadow={q.shadowMap > 0} />
       {era.infrastructure.bridge.value === 'open' && <BridgeTrafficMesh near={near} era={era} n={q.traffic.bridgeCars} castShadow={q.shadowMap > 0} />}

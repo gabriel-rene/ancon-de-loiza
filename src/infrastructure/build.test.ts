@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { crossingGeometry, landingClearings, waterAt } from '../ancon/geometry';
 import { ERAS, getEra } from '../data/eras';
@@ -35,6 +36,37 @@ describe('one era of infrastructure', () => {
       expect(Math.hypot(x - clear[0], z - clear[1]), `${e.id}`).toBeLessThanOrEqual(LANDING_CLEARING[0]);
       expect(i.dryAt(x, z), `${e.id} corner on dry ground`).toBe(true);
     }
+  });
+  test('2024: the museum without the bar, canopy or lettering; yard on dry ground in the clearing', () => {
+    const e = getEra('2024'), i = input(e), o = buildInfrastructure(i);
+    expect(o.parts.thatch).toBeUndefined();
+    expect(o.parts.sign).toBeUndefined();
+    expect(o.parts.glow).toBeDefined();
+    const f = placementFields(e.river.bankOffset.value), [clear] = landingClearings(crossingGeometry(f)), y = o.station.yard!;
+    for (const fp of [y.buren, y.vivero, y.container]) for (const [x, z] of corners(fp)) {
+      expect(Math.hypot(x - clear[0], z - clear[1])).toBeLessThanOrEqual(LANDING_CLEARING[0]);
+      expect(i.dryAt(x, z)).toBe(true);
+    }
+  });
+  test('the museum house is painted lighter than the 1980s one', () => {
+    // Area-weighted mean luminance of the concrete part's vertex colours over the Cortijo house and its yard wall
+    // (triangles whose centroid lies on the house footprint; non-indexed: one triangle per 3 vertices).
+    const mean = (id: '1986' | '2024') => {
+      const o = buildInfrastructure(input(getEra(id))), g = o.parts.concrete!, p = g.attributes.position, c = g.attributes.color;
+      const h = o.station.house!, a = new Vector3(), b = new Vector3(), d = new Vector3(), m = new Vector3();
+      let l = 0, w = 0;
+      for (let k = 0; k < p.count; k += 3) {
+        a.fromBufferAttribute(p, k); b.fromBufferAttribute(p, k + 1); d.fromBufferAttribute(p, k + 2);
+        m.copy(a).add(b).add(d).divideScalar(3).sub(new Vector3(h.c[0], 0, h.c[1]));
+        const lx = m.x * Math.cos(h.yaw) - m.z * Math.sin(h.yaw), lz = m.x * Math.sin(h.yaw) + m.z * Math.cos(h.yaw);
+        if (Math.abs(lx) > h.hx + 0.4 || Math.abs(lz) > h.hz + 0.4) continue;
+        b.sub(a); d.sub(a);
+        const area = b.cross(d).length() / 2;
+        l += area * (0.2126 * c.getX(k) + 0.7152 * c.getY(k) + 0.0722 * c.getZ(k)); w += area;
+      }
+      return l / w;
+    };
+    expect(mean('2024')).toBeGreaterThan(mean('1986'));
   });
   test('deterministic', () => {
     const a = buildInfrastructure(input(getEra('1975'))), b = buildInfrastructure(input(getEra('1975')));

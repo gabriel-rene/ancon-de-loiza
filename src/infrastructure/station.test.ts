@@ -25,6 +25,13 @@ describe('station layout', () => {
     expect(mus.house).not.toBeNull(); expect([mus.bar, mus.canopy, mus.shelter]).toEqual([null, null, null]);
     expect(mus.dirt.length).toBeGreaterThan(0);
   });
+  test('only the museum has a yard; its burén and vivero leave trodden dirt', () => {
+    expect(stationLayout(pad, 'museum', true, 1, dry).yard).not.toBeNull();
+    expect(stationLayout(pad, 'concreteCanopy', true, 1, dry).yard).toBeNull();
+    for (const look of LOOKS) if (look !== 'museum') expect(stationLayout(pad, look, true, 1, dry).yard, look).toBeNull();
+    const n = (look: StationLook) => stationLayout(pad, look, true, 1, dry).dirt.length;
+    expect(n('museum')).toBe(n('concrete') - 1 + 2);   // no bar dirt; burén and vivero dirt
+  });
   test('everything stands inside the plant-free landing clearing, off the pad', () => {
     const [cx, cz] = padPoint(pad, CLEAR_INLAND, 0);
     for (const look of LOOKS) for (const fp of all(stationLayout(pad, look, false, 1, dry))) for (const [x, z] of corners(fp)) {
@@ -85,6 +92,8 @@ describe('station geometry', () => {
     expect(build('concrete', false).concrete).toBeDefined();
     expect(build('concrete', false).sign).toBeDefined();
     expect(build('woodZinc', true).sign).toBeUndefined();
+    const mus = build('museum', false);
+    expect(mus.sign).toBeUndefined(); expect(mus.thatch).toBeUndefined(); expect(mus.glow).toBeDefined();
   });
   test('the El Ancón de Loíza sign rides the bar roof in 1975, the canopy from 1984', () => {
     const top = (look: StationLook) => {
