@@ -193,3 +193,80 @@ to the side (× `up`, so + is the upstream, bridge side).
   `tests/e2e/world.spec.ts` (the "story chapters" tests); the 2024 station shot is a `heavy` one (software GPU, slow).
 - **User rulings (2026-12-05):** the memory ferry is shown (not cut); the old bar and the steel canopy are gone in 2024
   (the museum replaced them).
+
+## Task 11: whole-branch checks
+
+- **Unit and build:** `npm run test` 141 files, 903 tests passed (904 after the car-glass test below); `npm run build`
+  (tsc + vite) built.
+- **e2e:** full `--grep-invert @slow` run on the installed chromium 1255 (software GPU, default workers): 76 passed,
+  8 failed, 9 skipped in 62 min. All 8 failures were timeouts or timing under load (ready flag not set in 90 s, the era
+  dip or panel heading not changed in time); the machine's load average was 21–28 on 12 cores. The same 8 re-run with
+  `--workers=1 --last-failed`: 8 passed (6.6 min). No branch bug found.
+- **Old-era look:** the committed `tests/snapshots/phase5/` files date from phase 6a (October) and predate the new UI, so
+  they cannot isolate this branch. Instead the base (`55a3680`) and branch production builds were shot side by side
+  on the real GPU with the same 22 frozen queries (`freeze=1&q=medium`, the e2e times and crossing clocks; 8 eras,
+  Ride, Shore, Sky, fields, town, station, bridge, mouth). Scene area (y 70–720): mean difference 0.11–0.32 of 255,
+  max 2–3, 0.00 % of pixels > 8 in every shot (the film-grain floor; two runs of the same 2024 shot differ the same
+  way). The UI band changes in every shot: the timeline gains the 1821 and 2024 marks. The old stations (1900, 1925,
+  1959, 1975, 1984) are unchanged.
+- **Frame rate (desktop only, Mac real GPU via Metal, headless chromium 1255, DPR 2, 1440 × 900, 10 s; phone frame
+  rate is not measured here).** During every run another process on the Mac held the GPU at 99–100 % utilisation
+  (`ioreg` "Device Utilization %", with no browser of ours open), so fps swings between two regimes (~40–50 fps and
+  ~10 fps) and absolute numbers are far below Task 8's (~100 fps). Read pairs, not absolutes. Two rounds of three
+  alternating pairs (B, N, B, N, B, N):
+
+  | query | round | base fps (3 runs) | branch fps (3 runs) | base mean | branch mean | Δ |
+  |---|---|---|---|---|---|---|
+  | `?era=1975&cam=ride&q=high` | 1 | 39.1, 34.5, 23.4 | 38.9, 39.6, 39.7 | 32.3 | 39.4 | +21.9 % |
+  | | 2 | 39.3, 10.2, 12.3 | 38.7, 11.2, 13.0 | 20.6 | 21.0 | +1.9 % |
+  | `?era=1840&cam=shore&q=high` | 1 | 41.7, 10.9, 12.4 | 41.7, 12.6, 12.6 | 21.7 | 22.3 | +2.8 % |
+  | | 2 | 50.2, 49.9, 50.1 | 49.9, 48.1, 49.0 | 50.1 | 49.0 | −2.1 % |
+  | `?era=1986&cam=ride&q=high` | 1 | 23.9, 39.1, 37.5 | 37.5, 37.6, 37.7 | 33.5 | 37.6 | +12.2 % |
+  | | 2 | 45.2, 43.5, 8.7 | 43.0, 44.4, 11.2 | 32.5 | 32.9 | +1.2 % |
+
+  Clean pairs only (both runs of a pair steady, p95 within 1.2 × the mean frame): 1975 −0.5, −1.5 % (mean −1.0 %);
+  1840 0.0, −0.6, −3.6, −2.2 % (mean −1.6 %); 1986 −3.8, +0.5, −4.9, +2.1 % (mean −1.5 %). Verdict: every query is
+  within the 5 % bar, by side means and by clean-pair means. Confidence is limited by the shared GPU; single pairs
+  reach −4.9 %. A re-run on an idle GPU would settle it.
+- **New chapters, for the record (branch only, same setup; steady-regime runs):** 1821 Ride medium `sketch=1` 71.4 fps;
+  2024 Ride medium 70.8; 1821 Ride low `sketch=1` 244.1; 2024 Ride low 223.5; 1821 Ride medium settled (no pin)
+  73.3, 73.3; 2024 Shore medium 76.3. References in the same minutes: 1840 Ride medium 76.7, 77.3; 1975 Ride medium
+  75.4. So the settled split pass in 1821 costs about 5 % against 1840 Ride on Medium (13.6 vs 13.0 ms), the pinned
+  sketch about 8 %; 2024 Ride Medium about 8 % against 1975 Ride Medium. A first pass of the 1821 `sketch=1` and 2024
+  Ride medium runs fell in the slow regime (22.2, 20.7 fps) and was re-run.
+- **Art pass (shots in the task-11 scratchpad `art/`, `seq/`):**
+  - Memorial car: at 18.5 h the glass band `0x36414c` caught the sun and read as a light box behind a dark cab, like
+    a pickup. **Glass `0x36414c` → `0x1c2228`**: the cabin now reads dark at golden hour and noon, one compact car
+    shape (`car-before-after.png`). New unit test "a dark car" in `memorial.test.ts` (fails on the old value). The
+    story-chapters snapshots were left as committed, so `2024-station.png` still shows the old glass.
+  - Coral `0xee8f7a`: orange-salmon at 18.5 h, dusty salmon-pink at noon (`house-crop.png`). Within the range of S6's
+    coral-pink; not clearly off, left (Task 4 already tuned it twice).
+  - Memory ferry dither in motion (Shore, live, 12 frames 100 ms apart, departing, Medium and High): the hash pattern
+    re-rolls frame to frame on the moving hull and figures (mean change 9/255 in the ferry box, 3 % of pixels > 40;
+    still ground 0.3/255). It is gold on gold, so at 1× it reads as a fine shimmer, which suits a memory; figure edges
+    crawl a little. Not distracting; left. Levers if the user disagrees: `MEMORY.opacity`, or a screen-space stable
+    pattern.
+  - Gold rope posts on the bank: they read as two grainy gold columns at the ramp in Shore, part of the gold rope line.
+    Since the rope posts are gone today, a memory look fits; left.
+  - Ride at the bank (default start, load fading in): the deck at `rideFloor` 0.3 reads as a gold-dust carpet under
+    the rider, clearly "not solid"; it fills to the full look within the first seconds of cast-off. Left at 0.3.
+  - 2024 mood (station view at 18.5 h and noon): white house with orange edge, coral wall, red container, plants,
+    six neighbours at the gate, string lights over the blue platform, golden ferry ropes. Warm and lived-in, not
+    abandoned. The Shore view at the default hour shows mostly the empty ramp and the fading ferry; the people and the
+    house are in the station view and to the right of Shore.
+  - 1821 at `sketch=0.5`, Medium (Ride and Shore, frozen): paper, brown ink outlines on the figures, ferry and tree
+    line, and a pale warm wash; reads as a drawing being washed in, not a grey overlay. Colour is still faint at 0.5
+    (mostly sepia; hue arrives in the second half). Left.
+- **Anti-goals:**
+  - The memory ferry does not read as a real 2024 boat: it is see-through gold dust on the water with gold figures,
+    no shadow and no wake (`seq/med-00.png`, `art/a-03.png`), and the title card says "The golden ferry is a memory."
+    (e2e `2024: the first fact says the golden ferry is a memory…` passed).
+  - The 1821 sketch does not read as Plée's drawing and copies none: it is an edge-and-wash filter over our own 3D
+    scene (shader in Task 9; `art/a-04.png`, `art/a-05.png`); no image or composition from a real drawing is used.
+  - No figure looks like a real living person: the neighbours, crew and passengers are the shared low-poly figures with
+    generic dress (`dressFigure('modern', …)`), no faces or portraits; the burén's picture is a flat warm panel
+    (`art/house-crop.png`).
+  - 2024 does not look sad or abandoned: station view at 18.5 h and noon (`art/a-00.png`, `art/a-01.png`, see mood
+    above).
+  - The eight old eras kept their look (22 base-vs-branch shots, scene max difference 2–3/255, timeline marks only) and
+    their frame rate (all three queries within 5 %, clean-pair means −1.0 to −1.6 %; desktop only, on a shared GPU).
