@@ -115,6 +115,7 @@ describe('choreography', () => {
   test('passengers board during load, stand through the crossing, leave during unload', () => {
     for (const e of ERAS) {
       const s = setup(e.id);
+      if (s.spec.memory) continue;   // 2024: the memory ferry's passengers stay aboard (below)
       for (const a of s.actors.filter((x) => x.role === 'passenger')) {
         expect(frame(s, a, 0.5).visible).toBe(false);
         const standing = frame(s, a, T.load - 0.01);
@@ -125,6 +126,19 @@ describe('choreography', () => {
         expect(frame(s, a, L - 0.01).visible, `${e.id} p${a.index} ashore by the end of unload`).toBe(false);
       }
     }
+  });
+  test('2024 (memory): every passenger stands at their spot all the time, never ashore', () => {
+    const s = setup('2024'), pax = s.actors.filter((a) => a.role === 'passenger');
+    expect(pax.length).toBeGreaterThan(0);
+    for (const a of pax) for (let k = 0; k < 20; k++) {
+      const c = 0.37 + k * 17.9, f = frame(s, a, c), tag = `p${a.index} @${c.toFixed(1)}`;
+      expect(f.visible, tag).toBe(true);
+      expect(f.pose.kind, tag).toBe('stand');
+      expect(f.pos, tag).toEqual([a.spot!.pos[0], s.layout.deckY, a.spot!.pos[2]]);
+    }
+    // the 20 samples cover load, crossing and unload of both legs
+    const phases = new Set(Array.from({ length: 20 }, (_, k) => crossingState(0.37 + k * 17.9, createCrossingState()).phase));
+    for (const ph of ['load', 'cross', 'unload']) expect(phases.has(ph as never), ph).toBe(true);
   });
   test('everyone stays on the deck; feet and heading move continuously over a round trip', () => {
     for (const e of ERAS) {

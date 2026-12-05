@@ -92,6 +92,18 @@ test('1986 (moored): never fly', () => {
   }
 });
 
+test('2024 (the memory ferry is quiet): never fly; 1975 still flushes', () => {
+  const m = worldFor('2024'), ms = waderSpecs(m.site, 5), Lm = legDuration(m.T);
+  expect(m.quiet).toBe(true); expect(w.quiet).toBe(false);
+  for (let k = 0; k < 200; k++) {
+    const c = (k / 200) * 2 * Lm;
+    for (const s of ms) expect(wader(c, s, m, p).legs, `${s.landing}/${s.rank} @${c.toFixed(1)}`).toBe(0);
+  }
+  let flying = 0;
+  for (let k = 0; k < 200; k++) for (const s of specs) flying += wader((k / 200) * 2 * L, s, w, p).legs;
+  expect(flying).toBeGreaterThan(0);
+});
+
 test('same clock, same pose', () => {
   const a = createFaunaPose();
   for (const s of specs) expect(wader(123.4, s, w, p)).toEqual(wader(123.4, s, w, a));
@@ -101,7 +113,7 @@ test('flush flights pass ≥ 4 m above the deck wherever they cross the docked f
   const v = new THREE.Vector3(), inv = new THREE.Matrix4(), vp = createVesselPose();
   for (const id of ERA_IDS) {
     const e = getEra(id), ww = worldFor(id);
-    if (ww.moored) continue;
+    if (ww.moored || ww.quiet) continue;   // 2024: the memory ferry flushes nothing
     const ctx = makePoseContext(geom512(e.river.bankOffset.value), vesselSpec(e, eraTimings(e)), e.river.flow.value, ww.site.groundAt);
     const lay = ctx.layout, Lw = legDuration(ww.T), ws = waderSpecs(ww.site, 5);
     let over = 0;

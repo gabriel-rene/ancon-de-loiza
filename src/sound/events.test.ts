@@ -15,8 +15,8 @@ function run(spec: FerrySpec, secs: number) {
   for (let c = DT; c < secs; c += DT) { const cur = frame(c); ferryEvents(prev, cur, spec, out); prev = cur; }
   return out;
 }
-const ropes: FerrySpec = { propulsion: 'ropes', moored: false };
-const poles: FerrySpec = { propulsion: 'poles', moored: false };
+const ropes: FerrySpec = { propulsion: 'ropes', moored: false, memory: false };
+const poles: FerrySpec = { propulsion: 'poles', moored: false, memory: false };
 const leg = T.load + T.castOff + T.cross + T.dock + T.unload;
 
 test('one knock per leg, when the hull meets the landing (dock -> unload)', () => {
@@ -49,6 +49,11 @@ test('poles (1840–1925): no stroke sound (user 2026-10-02: a steady thump and 
 });
 test('moored (1986): nothing at all', () => {
   expect(run({ ...ropes, moored: true }, 2 * leg)).toEqual([]);
+});
+test('the memory ferry (2024) is silent: no knock, no creak', () => {
+  expect(ferryEvents(frame(100), frame(100 + DT), { propulsion: 'ropes', moored: false, memory: true }, [])).toEqual([]);
+  expect(run({ ...ropes, memory: true }, 2 * leg)).toEqual([]);
+  expect(run(ropes, 2 * leg).length).toBeGreaterThan(0);
 });
 test('a jump back or a big step (seek, era reset) fires nothing', () => {
   const out: SoundEvent[] = [];

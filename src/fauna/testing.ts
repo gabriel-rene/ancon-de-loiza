@@ -20,7 +20,7 @@ import { manatee, manateeTime, MANATEE, mullet } from './waterLife';
 export function worldFor(id: EraId): FaunaWorld {
   const e = getEra(id), f = fields512(e.river.bankOffset.value);
   const spec = vesselSpec(e, eraTimings(e));
-  return { site: faunaSite(f, (x, z) => sampleField(f, f.height, x, z)), T: spec.timings, moored: spec.moored };
+  return { site: faunaSite(f, (x, z) => sampleField(f, f.height, x, z)), T: spec.timings, moored: spec.moored, quiet: spec.memory };
 }
 
 /** The app's un-orbited ride camera (App.tsx fov 42, near 1.5, far 40000; desktop 1440×900 ≈ 1.6 aspect, 900 px tall). */
@@ -47,7 +47,7 @@ export type ViewFractions = Record<ViewKind, number> & {
 /** The app's un-orbited ride camera over an era's fauna world (512 placement fields, the era's dock timings). */
 export function rideCamera(id: EraId) {
   const e = getEra(id), f = fields512(e.river.bankOffset.value), groundAt = (x: number, z: number) => sampleField(f, f.height, x, z);
-  const spec = vesselSpec(e, eraTimings(e)), w: FaunaWorld = { site: faunaSite(f, groundAt), T: spec.timings, moored: spec.moored };
+  const spec = vesselSpec(e, eraTimings(e)), w: FaunaWorld = { site: faunaSite(f, groundAt), T: spec.timings, moored: spec.moored, quiet: spec.memory };
   const ctx = makePoseContext(geom512(e.river.bankOffset.value), spec, e.river.flow.value, groundAt);
   const vp = createVesselPose(), cam = new THREE.PerspectiveCamera(VIEW.fov, VIEW.aspect, VIEW.near, VIEW.far);
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), fr = new THREE.Frustum(), m = new THREE.Matrix4(), v = new THREE.Vector3();

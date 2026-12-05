@@ -458,6 +458,11 @@ const _sweep: [number, number, number, number] = [0, 0, 0, 0];
 function passenger(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f: ActorFrame) {
   const { spec, layout: L } = ctx, T = spec.timings, MOVE_END = moveEnd(T);
   const w = a.walk!, k = st.travel > 0 ? 0 : 1, spot = a.spot!, tau = st.tLeg, tr = st.travel, V = WALK_SPEED;
+  if (spec.memory) {   // 2024: the memory ferry's passengers stay aboard — nobody boards, nobody walks onto the real street
+    set3(f.pos, spot.pos[0], L.deckY, spot.pos[2]); f.yaw = spot.yaw;
+    f.pose.kind = 'stand'; f.pose.phase = fract(clock * 0.1 + a.index * 0.37);
+    return;
+  }
   const load = ctx.loadAt?.(st.legIndex) ?? NO_LOAD;
   if (paxBlocked(a, load, spec, L, st.travel)) { f.visible = false; f.pose.kind = 'stand'; return; }
   const sx = spot.pos[0], sz = spot.pos[2], lz = w.lane, xIn = -tr * L.halfLength, xOut = tr * L.halfLength;

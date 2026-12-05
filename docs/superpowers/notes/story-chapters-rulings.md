@@ -86,3 +86,35 @@ to the side (× `up`, so + is the upstream, bridge side).
   write the batch is not touched again.
 - Looks: `dressFigure('modern', 2024 + i, i even)`; half women. Feet: `sampleField(near, near.height, x, z)`.
 - Nothing exists outside 2024: World mounts `NeighboursMesh` only for station `'museum'`, which only 2024 has (tested).
+
+## Task 8: the memory ferry (2024)
+
+- Final `MEMORY` = `{ opacity: 0.5, rideFloor: 0.3, gold: 0xf2c46b, glow: 0.6, fadeS: 3 }`. Changed from the brief's
+  starting values: `glow` 0.35 → 0.6 (at 0.35 the backlit haulers and passengers read as dark silhouettes at golden
+  hour; at 0.6 they read as gold light and the deck as a warm glow, not as a boat); `rideFloor` 0.25 → 0.3 (at 0.25
+  the docked deck under the rider was a sparse glitter, 12.5 % coverage; 0.3 keeps a faint floor). `opacity` stays
+  0.5: the water and the far bank show through the deck in Ride and Shore, and the ferry is still the clearest thing
+  on the river. `gold` and `fadeS` unchanged.
+- Look: colour × gold (vertex / instance colours and maps kept, so planks and clothes keep their shading), emissive
+  gold × `glow`, `alphaHash` coverage = fade × `opacity`. Fade 0 sets `visible = false` (no colour, depth or shadow).
+- Material ownership: only the hull used module singletons (`vesselMaterials()`); 2024 draws the hull with clones,
+  disposed on unmount. `CrewSet` and `RopeSet` already made their materials per set (figure, pole, rope, post), so
+  the look goes on those in place; every era rebuilds both sets. `applyMemoryLook().dispose()` also restores every
+  property it changed. e2e `2024 → 1975` checks the live scene has no alpha-hashed, gold-emissive or opaque
+  opacity < 1 material after the switch; the leak spec now cycles all ten eras.
+- Ropes: the rope material is a `three-custom-shader-material` whose `csm_Position` replaces three's `begin_vertex`,
+  the chunk that writes the alpha-hash coordinate `vPosition`. The rope vertex shader now writes `vPosition` itself
+  under `#ifdef USE_ALPHAHASH` (no change to the compiled shader of other eras). The figure material
+  (`onBeforeCompile`, fixed cache key) needs nothing: three keys programs on `alphaHash` as well.
+- Shadows: every hull, crew, pole, rope and post mesh has `castShadow = false` in 2024 (the posts' shadows on the
+  ramp are gone; checked in Shore). No wake: `clearWakeUniforms()` each frame instead of `updateWakeUniforms`.
+- Reflection kept: the water shows a soft gold smear under the ferry, which reads right; no ruling needed.
+- Post chain: object-space alpha hash is stable while the camera rides the ferry (Ride); in Shore the dither is a
+  fine gold grain that SMAA does not smear into blocks; the film grain sits on top unchanged. No dark AO halo around
+  the figures or the deck edges (N8AO sees the hashed depth as scattered points, too small to occlude). Low tier
+  (lower DPR) shows a coarser grain, still read as glow.
+- Fade: a pure function of the crossing state (`memoryFade`), so `?freeze=1` is steady. Shore: gone 3 s into
+  unload, back over the last 3 s of load; ropes and posts fade with it. Ride: floor 0.3. Reduced motion: steady 1.
+- Silence and birds: `ferryEvents` returns nothing for `memory`; `FaunaWorld.quiet` stops the flush (so no flap).
+- Perf (Mac dev server, DPR 2, 8 s): 1975 Ride high 102.4 → 102.7 fps, Shore medium 181.4 → 184.0 fps (before →
+  after: noise). 2024 Ride high 97.4, Shore medium 178.8, Ride low 451 fps.

@@ -7,7 +7,8 @@ import { GAIN } from './mix';
 
 export interface SoundEvent { clip: ClipId; source: 'ferry' | 'wader'; index: number; gain: number; rate: number }
 export interface FerryFrame { clock: number; phase: CrossingPhase; tLeg: number; effort: number }
-export interface FerrySpec { propulsion: Propulsion; moored: boolean }
+/** `memory`: 2024's memory ferry, silent (spec §7.5). */
+export interface FerrySpec { propulsion: Propulsion; moored: boolean; memory: boolean }
 
 /** A step longer than this (s), or backwards, is a seek or an era reset: fire nothing. */
 export const MAX_STEP = 0.5;
@@ -23,7 +24,7 @@ const vary = (k: number, salt: number) => 1 + (u01(k, salt, 911) - 0.5) * 0.16;
 
 /** Spec 6b §2: hull knock when the hull meets the landing (end of dock); rope creak on one random haul in every CREAK_EVERY (1935–1984; user 2026-10-01: at most 10 per crossing). No pole sound in 1840–1925: one per stroke was a steady thump and hiss (user 2026-10-02). */
 export function ferryEvents(prev: FerryFrame, cur: FerryFrame, s: FerrySpec, out: SoundEvent[]): SoundEvent[] {
-  if (s.moored || jumped(prev.clock, cur.clock)) return out;
+  if (s.moored || s.memory || jumped(prev.clock, cur.clock)) return out;
   if (prev.phase === 'dock' && cur.phase === 'unload') out.push({ clip: 'knock', source: 'ferry', index: 0, gain: GAIN.knock, rate: vary(Math.floor(cur.clock), 1) });
   if (cur.effort < WORK_EFFORT) return out;
   if (s.propulsion === 'ropes') {

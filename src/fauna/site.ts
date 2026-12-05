@@ -35,7 +35,8 @@ export interface FaunaSite {
   manatee: { c: XZ; a: number; b: number };
   groundAt(x: number, z: number): number;
 }
-export interface FaunaWorld { site: FaunaSite; T: CrossingTimings; moored: boolean }
+/** `quiet`: the ferry flushes no birds (2024: the memory ferry). */
+export interface FaunaWorld { site: FaunaSite; T: CrossingTimings; moored: boolean; quiet: boolean }
 
 function buildBank(f: WorldFields, g: CrossingGeometry, lat: XZ, side: 0 | 1, groundAt: (x: number, z: number) => number): BankLine {
   const shore = side === 0 ? g.shoreEast : g.shoreWest, sg = side === 0 ? -1 : 1;

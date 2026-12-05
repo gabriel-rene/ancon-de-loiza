@@ -34,3 +34,11 @@ test('1975 mid-crossing: only the kinds worn are drawn (≤ 21 figure meshes + n
   expect(drawn).toBeGreaterThan(8); expect(drawn).toBeLessThan(21);
   set.dispose();
 });
+test('.materials: the set owns its own figure and pole materials (never shared between sets)', async () => {
+  const { Material } = await import('three');
+  const ctx = ctxFor('1975'), a = new CrewSet(castActors(ctx.spec, seatAnchors(ctx.spec, ctx.layout), 1975));
+  const b = new CrewSet(castActors(ctx.spec, seatAnchors(ctx.spec, ctx.layout), 1975));
+  expect(a.materials.length).toBeGreaterThan(0);
+  for (const m of a.materials) { expect(m).toBeInstanceOf(Material); expect(b.materials).not.toContain(m); }
+  a.dispose(); b.dispose();
+});

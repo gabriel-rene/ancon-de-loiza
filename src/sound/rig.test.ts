@@ -38,3 +38,13 @@ test('start -> stop -> start (StrictMode) leaves every gain wired to the listene
   expect(() => rig.stop()).not.toThrow(); expect(() => rig.stop()).not.toThrow();
   expect(g.some((n) => n.links.has(input))).toBe(false);
 });
+test('ferry() copies the era spec, memory included (2024 → 1975 updates it)', async () => {
+  const { computeVesselPose, createVesselPose } = await import('../ancon/pose');
+  const { ctxFor } = await import('../ancon/testing');
+  const { eng } = fake(), rig = new SoundRig(eng), spec = () => (rig as unknown as { spec: unknown }).spec;
+  const m = ctxFor('2024'), o = ctxFor('1975');
+  rig.ferry(computeVesselPose(90, m, createVesselPose()), m);
+  expect(spec()).toEqual({ propulsion: 'ropes', moored: false, memory: true });
+  rig.ferry(computeVesselPose(90, o, createVesselPose()), o);
+  expect(spec()).toEqual({ propulsion: 'ropes', moored: false, memory: false });
+});

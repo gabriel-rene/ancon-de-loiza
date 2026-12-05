@@ -49,6 +49,9 @@ export class RopeSet {
           vec3 v = cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz;
           float d = length(v), down = smoothstep(0.5, 0.85, abs(v.y) / max(d, 1e-3));
           csm_Position = position + normal * max(0.0, 0.6 * uPx * d * (1.0 - 0.5 * down) - uR);
+          #ifdef USE_ALPHAHASH
+          vPosition = position;   // CSM replaces begin_vertex, which is where three sets the alpha-hash coordinate
+          #endif
         }`,
     });
     const count = this.mode === 'haul' ? 2 * (o.segments + 1) : this.mode === 'shore' ? 2 * o.segments + 1 : this.mode === 'moor' ? 9 : 0;
@@ -68,6 +71,8 @@ export class RopeSet {
     this.addPosts();
   }
   get lineCount() { return this.lines.length; }
+  /** This set's own materials (rope; posts when there are any): made per set, never shared, so the memory look (2024) can change them in place. */
+  get materials(): THREE.Material[] { return this.postMaterial ? [this.material, this.postMaterial] : [this.material]; }
 
   private addPosts() {
     const tops: V3[] = this.rig ? (this.mode === 'moor' ? [...this.rig.east] : [...this.rig.east, ...this.rig.west]) : this.shorePost ? [this.shorePost] : [];

@@ -148,7 +148,7 @@ export function wader(clock: number, s: WaderSpec, w: FaunaWorld, out: FaunaPose
   const b = w.site.banks[s.landing], lat = w.site.lateral, look = WADER_LOOK[s.kind], wx = -b.inland[0], wz = -b.inland[1];
   let u = s.u, idleW = 1, lane = 0, yaw = idleYaw(clock, s.seed, b, lat);
   let flying = false, tf = 0, fly = 0;
-  if (s.flush && !w.moored) {
+  if (s.flush && !w.moored && !w.quiet) {
     const D = lastDockStart(clock, w.T, s.landing, false), td = clock - D, t0 = s.rank * WADE.stagger;
     const walkEnd = 2 * legDuration(w.T) - WADE.walkEnd, sg = -Math.sign(s.flee), walkYaw = yawOf(lat[0] * sg, lat[1] * sg);
     fly = flightTime(s.flee); tf = td - t0;

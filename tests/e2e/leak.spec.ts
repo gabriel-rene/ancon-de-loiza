@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const TIMEOUT_MS = 200_000;   // ≈ 2× the measured run (86 s alone, ~100 s beside the other specs)
-const ERAS = ['1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986'];
+const ERAS = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024'];
 type Live = Record<'texture' | 'buffer' | 'framebuffer' | 'renderbuffer' | 'program' | 'vertexArray', number>;
 declare global { interface Window { __GL_LIVE__?: Live } }
 
@@ -27,11 +27,11 @@ test('cycling every era leaks no GPU resources @slow', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto('?era=1840&freeze=1&q=low&debug=1');
+  await page.goto('?era=1821&freeze=1&q=low&debug=1');
   await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
   const frames = (n: number) => page.evaluate((n) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
   const snap = () => page.evaluate(() => ({ ...window.__GL_LIVE__!, geometries: window.__ANCON_GL__!.memory.geometries, textures: window.__ANCON_GL__!.memory.textures }));
-  // Keys, not clicks: at this size the debug panel covers the rail. → through every era to 1986, ← back to 1840.
+  // Keys, not clicks: at this size the debug panel covers the rail. → through every era to 2024, ← back to 1821.
   const cycle = async () => {
     for (const [key, ids] of [['ArrowRight', ERAS.slice(1)], ['ArrowLeft', ERAS.slice(0, -1).reverse()]] as const) {
       for (const id of ids) {

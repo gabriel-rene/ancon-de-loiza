@@ -40,3 +40,11 @@ test('1986 mooring lines start at the top of an east bitt', () => {
   const e = pose.matrix.elements, w = [e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12], e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13], e[2] * v.x + e[6] * v.y + e[10] * v.z + e[14]];
   expect(Math.hypot(c[0] - w[0], c[1] - w[1], c[2] - w[2])).toBeLessThan(1e-3);
 });
+test('.materials: the set owns its rope and post materials (never shared between sets)', async () => {
+  const { Material } = await import('three');
+  const a = make('1975').set, b = make('1975').set;
+  expect(a.materials.length).toBe(2);   // rope + posts
+  for (const m of a.materials) { expect(m).toBeInstanceOf(Material); expect(b.materials).not.toContain(m); }
+  expect(make('1925').set.materials.length).toBe(1);   // no ropes, no posts: the (unused) rope material only
+  a.dispose(); b.dispose();
+});

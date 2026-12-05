@@ -78,6 +78,9 @@ export class CrewSet {
     this.batch.commit();
   }
 
+  /** This set's own materials (figures, poles): made per set, never shared, so the memory look (2024) can change them in place. */
+  get materials(): THREE.Material[] { return [this.figMat, this.poleMat]; }
+
   /** The load's people (TrafficSet): write before update(), which commits the batch. `pole`: an ox driver's goad (world). */
   setExtra(k: number, world: THREE.Matrix4, pose: FigurePose, pole?: THREE.Matrix4) {
     this.batch.set(this.extraBase + k, world, pose);

@@ -5,6 +5,7 @@ import { goldenHourAST } from '../../src/geo/sun';
 import { DOCK_STOPS } from '../../src/traffic/dockStops';
 import { fisherEvents } from '../../src/fauna/flyers';
 import { MANATEE, manateeTime } from '../../src/fauna/waterLife';
+import { MEMORY } from '../../src/ancon/memory';
 
 /** Output folder under tests/snapshots (SNAP_DIR=phase5-before for the baseline run). */
 const DIR = `tests/snapshots/${process.env.SNAP_DIR ?? 'phase5'}`;
@@ -118,5 +119,43 @@ test('default view: ride camera at golden hour, the ferry running', async ({ pag
   await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
   await page.screenshot({ path: `${DIR}/default.png` });
   expect(await page.evaluate(() => window.__ANCON_ANCON__?.frames ?? 0)).toBeGreaterThan(0);   // the ferry's frame loop runs
+  expect(errors).toEqual([]);
+});
+
+test('2024 with ?ancon=0: no ferry, no errors, the memorial still builds', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('?era=2024&ancon=0&cam=ride&freeze=1&q=low');
+  await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
+  await page.evaluate(() => new Promise<void>((r) => { let i = 0; const f = () => (++i >= 10 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
+  expect(errors).toEqual([]);
+});
+
+declare global { interface Window { __SCENES__?: unknown[] } }
+test('2024 → 1975: the memory look stays in 2024; the 1975 ferry is solid again', async ({ page }) => {
+  // three announces every Scene to a devtools hook; collect them to inspect the live materials.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __SCENES__: unknown[]; __THREE_DEVTOOLS__: EventTarget };
+    w.__SCENES__ = []; w.__THREE_DEVTOOLS__ = new EventTarget();
+    w.__THREE_DEVTOOLS__.addEventListener('observe', (e) => { const d = (e as CustomEvent).detail; if (d?.isScene) w.__SCENES__.push(d); });
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('?era=2024&cam=shore&c=91&freeze=1&q=low');
+  await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
+  /** Materials still in the memory look: alpha-hashed, gold-glowing, or opaque with opacity < 1. */
+  const memoryLike = () => page.evaluate((gold) => {
+    type M = { alphaHash: boolean; transparent: boolean; opacity: number; emissive?: { getHex(): number } };
+    type O = { isMesh?: boolean; material: M | M[] };
+    const seen = new Set<M>();
+    for (const s of window.__SCENES__ as { traverse(f: (o: O) => void): void }[]) s.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) seen.add(m); });
+    return [...seen].filter((m) => m.alphaHash || m.emissive?.getHex() === gold || (!m.transparent && m.opacity < 1)).length;
+  }, MEMORY.gold);
+  expect(await memoryLike()).toBeGreaterThan(0);   // 2024: the golden ferry is there
+  for (const id of ['1986', '1984', '1975']) { await page.keyboard.press('ArrowLeft'); await page.waitForURL(new RegExp(`era=${id}`)); }
+  await page.evaluate(() => new Promise<void>((r) => { let i = 0; const f = () => (++i >= 10 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
+  expect(await memoryLike()).toBe(0);
   expect(errors).toEqual([]);
 });

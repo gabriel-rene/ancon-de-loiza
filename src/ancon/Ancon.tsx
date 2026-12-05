@@ -1,9 +1,10 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Era } from '../data/eras';
 import type { QualitySettings } from '../quality';
 import { useStore } from '../state/store';
+import { prefersReducedMotion } from '../ui/motion';
 import { sampleField, type WorldFields } from '../terrain/fields';
 import { landingPadsFor, placementFields } from '../terrain/placementFields';
 import { advanceClock, defaultCrossingStart } from './crossing';
@@ -12,6 +13,7 @@ import { CrewSet } from './CrewSet';
 import { apronRests, restLift } from './docking';
 import { crossingGeometry } from './geometry';
 import { vesselMaterials } from './materials';
+import { applyMemoryLook, memoryFade, type MemoryLook } from './memory';
 import { apronLift, computeVesselPose, makePoseContext } from './pose';
 import { RopeSet } from './RopeSet';
 import { seatAnchors } from './seats';
@@ -68,7 +70,21 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
   const traffic = useMemo(() => new TrafficSet(env, legs, crew, castShadow), [env, legs, crew, castShadow]);
   useEffect(() => () => traffic.dispose(), [traffic]);
   useEffect(() => () => clearWakeUniforms(), []);
-  const mats = vesselMaterials();
+  // 2024 (spec §7.5): the memory ferry. The hull draws with its own clones of the shared vessel materials; the look
+  // (memory.ts) goes on those and on the crew's and ropes' own materials, and comes off again on unmount.
+  const memory = spec.memory;
+  const shared = vesselMaterials();
+  const clones = useMemo(() => memory ? { wood: shared.wood.clone(), steel: shared.steel.clone(), iron: shared.iron.clone() } : null, [memory, shared]);
+  useEffect(() => clones ? () => { clones.wood.dispose(); clones.steel.dispose(); clones.iron.dispose(); } : undefined, [clones]);
+  const mats = clones ?? shared;
+  const memLook = useRef<MemoryLook | null>(null), reduced = useRef(false);
+  useLayoutEffect(() => {
+    if (!clones) return;
+    const l = applyMemoryLook([clones.wood, clones.steel, clones.iron, ...crew.materials, ...ropes.materials]);
+    for (const g of [crew.group, ropes.group]) g.traverse((o) => { o.castShadow = false; });
+    memLook.current = l; reduced.current = prefersReducedMotion();
+    return () => { memLook.current = null; l.dispose(); };
+  }, [clones, crew, ropes]);
   const hull = useRef<THREE.Group>(null);
   const aprons = useRef<(THREE.Group | null)[]>([]);
   const clock = useRef(start ?? defaultCrossingStart(spec.timings));
@@ -88,7 +104,10 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
     ropes.update(pose, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / state.size.height);
     traffic.update(pose);   // writes the load's people into the crew batch, which crew.update commits
     crew.update(pose, ctx, loadAt);
-    updateWakeUniforms(pose, ctx);
+    if (memory) {   // no wake behind a memory; one fade value for every memory material
+      memLook.current?.setFade(memoryFade(pose.state, spec.timings, useStore.getState().camera === 'ride', reduced.current));
+      clearWakeUniforms();
+    } else updateWakeUniforms(pose, ctx);
     anconTiming.add(performance.now() - t0);
     emitVesselPose(ctx);
   }, ANCON_FRAME_PRIORITY);
@@ -98,10 +117,10 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
     <group ref={hull} matrixAutoUpdate={false}>
       {parts.map((p, i) => p.apron ? (
         <group key={i} ref={(el) => { aprons.current[i] = el; }} position={[p.apron.hinge[0], p.apron.hinge[1], 0]}>
-          <mesh geometry={p.geometry} material={mats[p.material]} position={[-p.apron.hinge[0], -p.apron.hinge[1], 0]} castShadow={castShadow} receiveShadow />
+          <mesh geometry={p.geometry} material={mats[p.material]} position={[-p.apron.hinge[0], -p.apron.hinge[1], 0]} castShadow={castShadow && !memory} receiveShadow />
         </group>
       ) : (
-        <mesh key={i} geometry={p.geometry} material={mats[p.material]} castShadow={castShadow} receiveShadow />
+        <mesh key={i} geometry={p.geometry} material={mats[p.material]} castShadow={castShadow && !memory} receiveShadow />
       ))}
     </group>
     {/* Ropes and posts live in world space, outside the hull transform. */}
