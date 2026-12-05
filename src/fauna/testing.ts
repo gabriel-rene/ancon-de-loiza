@@ -12,15 +12,19 @@ import { eraTimings } from '../traffic/schedule';
 import { frigate, pelicanFisher, pelicanFlock } from './flyers';
 import { lastDockStart } from './clock';
 import { createFaunaPose, type FaunaPose } from './pose';
+import { faunaKeepOut } from './keepOut';
 import { faunaSite, type FaunaWorld } from './site';
+import { BRIDGE_WAY_POINTS } from '../infrastructure/Infrastructure';
+import { landingPadsFor } from '../terrain/placementFields';
 import { WADER_LOOK, wader, waderSpecs, type WaderSpec } from './waders';
 import { manatee, manateeTime, MANATEE, mullet } from './waterLife';
 
 /** An era's fauna world on the 512 placement fields, with its own dock timings. */
 export function worldFor(id: EraId): FaunaWorld {
   const e = getEra(id), f = fields512(e.river.bankOffset.value);
-  const spec = vesselSpec(e, eraTimings(e));
-  return { site: faunaSite(f, (x, z) => sampleField(f, f.height, x, z)), T: spec.timings, moored: spec.moored, quiet: spec.memory };
+  const spec = vesselSpec(e, eraTimings(e)), site = faunaSite(f, (x, z) => sampleField(f, f.height, x, z));
+  const keepOut = faunaKeepOut(site, e.infrastructure, landingPadsFor(e.river.bankOffset.value), BRIDGE_WAY_POINTS);
+  return { site, T: spec.timings, moored: spec.moored, quiet: spec.memory, keepOut };
 }
 
 /** The app's un-orbited ride camera (App.tsx fov 42, near 1.5, far 40000; desktop 1440×900 ≈ 1.6 aspect, 900 px tall). */
@@ -47,7 +51,7 @@ export type ViewFractions = Record<ViewKind, number> & {
 /** The app's un-orbited ride camera over an era's fauna world (512 placement fields, the era's dock timings). */
 export function rideCamera(id: EraId) {
   const e = getEra(id), f = fields512(e.river.bankOffset.value), groundAt = (x: number, z: number) => sampleField(f, f.height, x, z);
-  const spec = vesselSpec(e, eraTimings(e)), w: FaunaWorld = { site: faunaSite(f, groundAt), T: spec.timings, moored: spec.moored, quiet: spec.memory };
+  const spec = vesselSpec(e, eraTimings(e)), w: FaunaWorld = worldFor(id);
   const ctx = makePoseContext(geom512(e.river.bankOffset.value), spec, e.river.flow.value, groundAt);
   const vp = createVesselPose(), cam = new THREE.PerspectiveCamera(VIEW.fov, VIEW.aspect, VIEW.near, VIEW.far);
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), fr = new THREE.Frustum(), m = new THREE.Matrix4(), v = new THREE.Vector3();
@@ -81,7 +85,7 @@ export function rideCamera(id: EraId) {
  */
 export function rideViewFractions(id: EraId): ViewFractions {
   const { w, spec, aim, seen } = rideCamera(id);
-  const counts = QUALITY.high.fauna, waders = waderSpecs(w.site, counts.wadersPerLanding);
+  const counts = QUALITY.high.fauna, waders = waderSpecs(w.site, counts.wadersPerLanding, w.keepOut);
   const o: FaunaPose = createFaunaPose();
   const S = VIEW_SIZE, X = VIEW_PX, waderSize = (ws: WaderSpec) => S.wader * WADER_LOOK[ws.kind].scale;
 

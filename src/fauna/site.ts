@@ -35,8 +35,22 @@ export interface FaunaSite {
   manatee: { c: XZ; a: number; b: number };
   groundAt(x: number, z: number): number;
 }
-/** `quiet`: the ferry flushes no birds (2024: the memory ferry). */
-export interface FaunaWorld { site: FaunaSite; T: CrossingTimings; moored: boolean; quiet: boolean }
+/** An along-bank span (bank u, m) at one landing where no wader makes its home (2024: the memorial). */
+export interface KeepOut { landing: 0 | 1; u: [number, number] }
+/**
+ * `quiet`: the ferry flushes no birds (2024: the memory ferry). `keepOut`: spans the waders' homes stay clear of;
+ * absent or empty in every era without a memorial, so their homes are exactly as before.
+ */
+export interface FaunaWorld { site: FaunaSite; T: CrossingTimings; moored: boolean; quiet: boolean; keepOut?: readonly KeepOut[] }
+
+/** The along-bank span of a ground rectangle (its corners) on the nearer landing's bank line, grown by `margin` m. */
+export function keepOutOf(site: FaunaSite, corners: readonly XZ[], margin: number): KeepOut {
+  const cx = corners.reduce((a, c) => a + c[0], 0) / corners.length, cz = corners.reduce((a, c) => a + c[1], 0) / corners.length;
+  const g = site.geom, landing: 0 | 1 = Math.hypot(cx - g.shoreEast[0], cz - g.shoreEast[1]) <= Math.hypot(cx - g.shoreWest[0], cz - g.shoreWest[1]) ? 0 : 1;
+  const sh = landing === 0 ? g.shoreEast : g.shoreWest, lat = site.lateral;
+  const us = corners.map(([x, z]) => (x - sh[0]) * lat[0] + (z - sh[1]) * lat[1]);
+  return { landing, u: [Math.min(...us) - margin, Math.max(...us) + margin] };
+}
 
 function buildBank(f: WorldFields, g: CrossingGeometry, lat: XZ, side: 0 | 1, groundAt: (x: number, z: number) => number): BankLine {
   const shore = side === 0 ? g.shoreEast : g.shoreWest, sg = side === 0 ? -1 : 1;

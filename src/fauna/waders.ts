@@ -1,7 +1,7 @@
 import { legDuration } from '../ancon/crossing';
 import { lastDockStart, u01 } from './clock';
 import { smooth, yawOf, type FaunaPose } from './pose';
-import { BANK_HALF, BANK_STEP, bankAt, bankValid, type BankLine, type FaunaSite, type FaunaWorld } from './site';
+import { BANK_HALF, BANK_STEP, bankAt, bankValid, type BankLine, type FaunaSite, type FaunaWorld, type KeepOut } from './site';
 
 /**
  * Egrets and herons at the two landings (spec 5 §2, §3.1, §3.3). u is the along-bank offset from the landing (m).
@@ -33,10 +33,13 @@ const KINDS: WaderKind[][] = [['great', 'blue', 'snowy', 'great', 'tri'], ['snow
 /** `flee` is 0 for the bird that stays behind. */
 export interface WaderSpec { landing: 0 | 1; kind: WaderKind; u: number; flee: number; flush: boolean; rank: number; seed: number }
 
-/** The valid bank sample nearest `u0` with |u| in [lo, hi] on side `side`. */
-function validU(b: BankLine, u0: number, side: number, lo: number, hi: number): number {
+/** True if a home at `u` (± the idle step) overlaps a keep-out span. */
+const keptOut = (u: number, spans: readonly [number, number][]) => spans.some(([a, z]) => u - WADE.step < z && u + WADE.step > a);
+
+/** The valid bank sample nearest `u0` with |u| in [lo, hi] on side `side`, clear of the keep-out spans. */
+function validU(b: BankLine, u0: number, side: number, lo: number, hi: number, spans: readonly [number, number][]): number {
   for (let d = 0; d <= hi - lo; d += BANK_STEP) for (const u of [u0 + d, u0 - d]) {
-    if (Math.abs(u) >= lo && Math.abs(u) <= hi && Math.sign(u) === side && bankValid(b, u)) return u;
+    if (Math.abs(u) >= lo && Math.abs(u) <= hi && Math.sign(u) === side && bankValid(b, u) && !keptOut(u, spans)) return u;
   }
   throw new Error(`fauna: no bank spot for a wader near u=${u0.toFixed(1)}`);
 }
@@ -64,10 +67,11 @@ function assignLandings(b: BankLine, all: WaderSpec[], fl: WaderSpec[], i = 0): 
   return false;
 }
 
-export function waderSpecs(site: FaunaSite, perLanding: number): WaderSpec[] {
+/** `keepOut`: along-bank spans no home (with its idle step either way) may touch; empty outside 2024. */
+export function waderSpecs(site: FaunaSite, perLanding: number, keepOut: readonly KeepOut[] = []): WaderSpec[] {
   const out: WaderSpec[] = [];
   for (const landing of [0, 1] as const) {
-    const b = site.banks[landing], here: WaderSpec[] = [];
+    const b = site.banks[landing], here: WaderSpec[] = [], spans = keepOut.filter((k) => k.landing === landing).map((k) => k.u);
     for (let j = 0; j < perLanding; j++) {
       const seed = 101 + landing * 10 + j, side = j % 2 === 0 ? 1 : -1, flush = j < perLanding - 1;
       // Flushers go in pairs (one each side); pair q stands in the q-th of equal bands across homeU, in its nearer
@@ -75,7 +79,7 @@ export function waderSpecs(site: FaunaSite, perLanding: number): WaderSpec[] {
       const [lo, hi] = flush ? WADE.homeU : WADE.extraU, nb = flush ? Math.ceil((perLanding - 1) / 2) : 1;
       const band = flush ? Math.floor(j / 2) + 0.5 * u01(j, landing, seed) : u01(j, landing, seed);
       const snap = (v: number) => Math.round(v / BANK_STEP) * BANK_STEP;
-      const u = validU(b, snap(side * (lo + ((hi - lo) * band) / nb)), side, lo, hi);
+      const u = validU(b, snap(side * (lo + ((hi - lo) * band) / nb)), side, lo, hi, spans);
       for (const o of here) if (Math.max(o.u - u, u - o.u) - WADE.step < WADE.gap) throw new Error(`fauna: wader homes too close at landing ${landing}`);
       here.push({ landing, kind: KINDS[landing][j], u, flee: 0, flush, rank: j, seed });
     }

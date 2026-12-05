@@ -8,7 +8,11 @@ import { ERA_IDS, getEra } from '../data/eras';
 import { eraTimings } from '../traffic/schedule';
 import { lastDockStart } from './clock';
 import { createFaunaPose } from './pose';
-import { bankValid } from './site';
+import { BRIDGE_WAY_POINTS } from '../infrastructure/Infrastructure';
+import { memorialOf } from '../infrastructure/build';
+import { landingPadsFor } from '../terrain/placementFields';
+import { faunaKeepOut } from './keepOut';
+import { bankAt, bankValid } from './site';
 import { worldFor } from './testing';
 import { flightTime, wader, waderHome, waderSpecs, WADE } from './waders';
 
@@ -93,7 +97,7 @@ test('1986 (moored): never fly', () => {
 });
 
 test('2024 (the memory ferry is quiet): never fly; 1975 still flushes', () => {
-  const m = worldFor('2024'), ms = waderSpecs(m.site, 5), Lm = legDuration(m.T);
+  const m = worldFor('2024'), ms = waderSpecs(m.site, 5, m.keepOut), Lm = legDuration(m.T);
   expect(m.quiet).toBe(true); expect(w.quiet).toBe(false);
   for (let k = 0; k < 200; k++) {
     const c = (k / 200) * 2 * Lm;
@@ -115,7 +119,7 @@ test('flush flights pass ≥ 4 m above the deck wherever they cross the docked f
     const e = getEra(id), ww = worldFor(id);
     if (ww.moored || ww.quiet) continue;   // 2024: the memory ferry flushes nothing
     const ctx = makePoseContext(geom512(e.river.bankOffset.value), vesselSpec(e, eraTimings(e)), e.river.flow.value, ww.site.groundAt);
-    const lay = ctx.layout, Lw = legDuration(ww.T), ws = waderSpecs(ww.site, 5);
+    const lay = ctx.layout, Lw = legDuration(ww.T), ws = waderSpecs(ww.site, 5, ww.keepOut);
     let over = 0;
     for (const landing of [0, 1] as const) {
       const d = lastDockStart(3 * Lw, ww.T, landing, false);
@@ -138,7 +142,7 @@ test('landing waders keep apart: ≥ 1.0 m while both stand or walk, ≥ 1.5 m w
   for (const id of ERA_IDS) {
     const ww = worldFor(id), Lw = legDuration(ww.T);
     for (const per of [5, 3]) {
-      const ws = waderSpecs(ww.site, per), poses = ws.map(() => createFaunaPose());
+      const ws = waderSpecs(ww.site, per, ww.keepOut), poses = ws.map(() => createFaunaPose());
       let ground = Infinity, air = Infinity, atGround = '', atAir = '';
       for (let c = 0; c < 2 * Lw; c += 0.25) {
         ws.forEach((s, i) => wader(c, s, ww, poses[i]));
@@ -171,7 +175,7 @@ test('waders turn smoothly: ≤ 25° per 0.05 s at take-off, on landing, at the 
   for (const id of ERA_IDS) {
     const ww = worldFor(id), Lw = legDuration(ww.T);
     let worst = 0, at = '';
-    for (const s of waderSpecs(ww.site, 5)) {
+    for (const s of waderSpecs(ww.site, 5, ww.keepOut)) {
       wader(0, s, ww, q);
       for (let c = 0.05; c < 2 * Lw; c += 0.05) {
         wader(c, s, ww, p);
@@ -181,5 +185,33 @@ test('waders turn smoothly: ≤ 25° per 0.05 s at take-off, on landing, at the 
       }
     }
     expect(worst, `${id} ${at}`).toBeLessThanOrEqual(25);
+  }
+});
+
+test('2024: no wader home (± its idle step) lies within 0.5 m of the memorial, on either tier', () => {
+  const e = getEra('2024'), m = worldFor('2024');
+  const f = memorialOf({ infra: e.infrastructure, pads: landingPadsFor(e.river.bankOffset.value), bridgeWay: BRIDGE_WAY_POINTS })!;
+  expect(f).not.toBeNull();
+  expect(m.keepOut?.length).toBe(1);
+  const c = Math.cos(f.yaw), sn = Math.sin(f.yaw), pt = [0, 0, 0];
+  for (const per of [5, 3]) for (const s of waderSpecs(m.site, per, m.keepOut)) {
+    for (let du = -WADE.step; du <= WADE.step + 1e-9; du += 0.25) {
+      expect(bankAt(m.site.banks[s.landing], s.u + du, pt)).toBe(true);
+      // World → footprint-local (inverse of parts.toWorld).
+      const dx = pt[0] - f.c[0], dz = pt[2] - f.c[1], lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+      const inside = Math.abs(lx) < f.hx + 0.5 && Math.abs(lz) < f.hz + 0.5;
+      expect(inside, `${per}/landing ${s.landing}/${s.rank} at u ${(s.u + du).toFixed(2)}: local (${lx.toFixed(2)}, ${lz.toFixed(2)})`).toBe(false);
+    }
+  }
+});
+
+test('eras without a memorial get no keep-out, and their wader homes are exactly as without the feature', () => {
+  for (const id of ERA_IDS) {
+    const e = getEra(id), ww = worldFor(id);
+    const k = faunaKeepOut(ww.site, e.infrastructure, landingPadsFor(e.river.bankOffset.value), BRIDGE_WAY_POINTS);
+    if (e.infrastructure.memorial.value) { expect(k.length, id).toBe(1); continue; }
+    expect(k, id).toEqual([]);
+    expect(ww.keepOut, id).toEqual([]);
+    for (const per of [5, 3]) expect(waderSpecs(ww.site, per, ww.keepOut), `${id} ${per}`).toEqual(waderSpecs(ww.site, per));
   }
 });

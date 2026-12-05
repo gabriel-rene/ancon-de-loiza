@@ -6,7 +6,7 @@ import { bridgePlan, buildBridge } from './bridge';
 import type { DirtPatch } from './groundMask';
 import { buildLanding, landingDirt } from './landing';
 import { buildMemorial, memorialFootprint } from './memorial';
-import { finish, makeBuilders, triangleCount, type GroundAt, type InfraMaterialId } from './parts';
+import { finish, makeBuilders, triangleCount, type Footprint, type GroundAt, type InfraMaterialId } from './parts';
 import { buildRoadStrip } from './roadStrip';
 import type { EraRoads } from './roads';
 import { buildStation, stationLayout, upstreamSign, type StationLayout } from './station';
@@ -30,14 +30,20 @@ export function stationOf(i: Pick<InfraInput, 'infra' | 'pads' | 'bridgeWay' | '
   return stationLayout(east, v.station.value, gone, upstreamSign(east, i.bridgeWay), i.dryAt);
 }
 
+/** The memorial's footprint (2024), or null in an era without one. Pure and cheap: the fauna keeps its waders clear of it. */
+export function memorialOf(i: Pick<InfraInput, 'infra' | 'pads' | 'bridgeWay'>): Footprint | null {
+  const east = i.pads[0];
+  return i.infra.memorial.value ? memorialFootprint(east, upstreamSign(east, i.bridgeWay)) : null;
+}
+
 /** All of one era's infrastructure: ≤ 7 merged meshes (one per material) plus ≤ 2 story-road strips. Pure. */
 export function buildInfrastructure(i: InfraInput): InfraOutput {
   const b = makeBuilders(), v = i.infra, [east, west] = i.pads;
   buildLanding(b, east, v.landing.value, 1);
   buildLanding(b, west, v.landing.value, 2);
-  const station = stationOf(i), up = station.up;
+  const station = stationOf(i), memorial = memorialOf(i);
   buildStation(b, station, v.station.value, v.neighbourHouse.value, i.groundAt, 3);
-  if (v.memorial.value) buildMemorial(b, memorialFootprint(east, up), 0, i.groundAt);
+  if (memorial) buildMemorial(b, memorial, 0, i.groundAt);
   const plan = bridgePlan(i.bridgeWay, v.bridge.value, i.waterAt, i.groundAt);
   if (plan) buildBridge(b, plan, v.bridge.value, i.groundAt);
   return {

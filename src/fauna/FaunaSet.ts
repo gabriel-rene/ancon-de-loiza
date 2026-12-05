@@ -28,7 +28,7 @@ export class FaunaSet {
 
   /** `reflect` false (low tier): the animals are left out of the water reflection pass altogether. */
   constructor(private readonly w: FaunaWorld, private readonly counts: Counts, castShadow: boolean, private readonly reflect = true) {
-    this.waders = waderSpecs(w.site, counts.wadersPerLanding);
+    this.waders = waderSpecs(w.site, counts.wadersPerLanding, w.keepOut);
     const cap = { pelican: counts.flock + counts.fishers, frigate: counts.frigates, wader: this.waders.length, mullet: 1, manatee: 1 };
     const make = (shape: Exclude<Shape, 'ring'>) => {
       const g = buildFaunaShape(shape), n = Math.max(1, cap[shape]);
