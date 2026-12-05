@@ -25,7 +25,7 @@ export const FACTS: Record<EraId, Fact[]> = {
       sources: ['S3'], inferred: true },
     { text: { es: 'Este capítulo abre como un boceto a pluma. Es nuestra escena en estilo de boceto, no el dibujo de Plée. La barcaza, el hombre con la pértiga y la orilla son nuestra reconstrucción.',
               en: 'This chapter opens as a pen sketch. It is our scene in a sketch style, not Plée’s drawing. The barge, the poler and the bank are our reconstruction.' },
-      sources: ['S3'], inferred: true },
+      sources: [], inferred: true },
   ],
   '1840': [
     { text: { es: 'En 1824 el gobernador Miguel de la Torre ordenó poner un «ancón de pasaje» en el camino real. Ya funcionaba en 1827.',

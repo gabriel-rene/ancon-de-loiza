@@ -57,4 +57,11 @@ describe('applyMemoryLook', () => {
     expect([m.alphaHash, m.transparent, m.opacity, m.visible, m.emissive.getHex(), m.emissiveIntensity, m.color.getHex()])
       .toEqual([false, false, 1, true, 0x112233, 1, 0x808080]);
   });
+  test('dispose restores colours exactly (not through 8-bit hex)', () => {
+    const m = new THREE.MeshStandardMaterial(), c = new THREE.Color(0.123456, 0.654321, 0.333333), e = new THREE.Color(0.01, 0.002, 0.0003);
+    m.color.copy(c); m.emissive.copy(e);
+    const look = applyMemoryLook([m]); look.dispose();
+    expect(m.color.toArray()).toEqual(c.toArray());
+    expect(m.emissive.toArray()).toEqual(e.toArray());
+  });
 });

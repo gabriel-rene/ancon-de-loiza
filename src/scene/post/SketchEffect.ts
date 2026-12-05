@@ -64,8 +64,8 @@ const CONSTANTS: [string, string][] = [
 ];
 
 export class SketchEffect extends Effect {
-  /** `camera`: the scene camera. The EffectPass supplies its near/far and PERSPECTIVE_CAMERA to the depth helpers. */
-  constructor(_camera: THREE.Camera, lines: boolean) {
+  /** `lines`: ink from depth edges (own pass). The EffectPass supplies the camera's near/far and PERSPECTIVE_CAMERA to the depth helpers. */
+  constructor(lines: boolean) {
     // Without lines the shader takes no depth parameter, so postprocessing binds no depth for it.
     super('SketchEffect', frag.replace('MAIN_DEPTH', lines ? 'const in float depth,' : ''), {
       attributes: lines ? EffectAttribute.DEPTH : EffectAttribute.NONE,

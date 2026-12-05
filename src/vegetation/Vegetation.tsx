@@ -53,7 +53,7 @@ function speciesAssets(id: WoodyId, palmAge: number): SpeciesAssets {
 }
 
 /**
- * Placement sets for every (densities, bank offset, tier) seen this session (8 eras × 3 tiers at
+ * Placement sets for every (densities, bank offset, tier) seen this session (10 eras × 3 tiers at
  * most), with the placement fields they ran on and how many of each set's instances (the first
  * ones) are near-field. The near trunk discs are not cached (a 1 m grid over the whole map is
  * ~6.5 MB): only the current set's are built, from those near instances.

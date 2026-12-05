@@ -201,6 +201,7 @@ const LOAD = {
   '1986': s<LegRule[]>([], ['S1', 'S4'], 'H'),
   '2024': s<LegRule[]>([], [], 'L', true),
 } satisfies Record<EraId, Sourced<LegRule[]>>;
+// Our own device and an absence, not a claim about the past: no source to cite (eras.test skips these two when false).
 const NOT_MEMORY = s(false, [], 'H');
 const NOT_MEMORIAL = s(false, [], 'H');
 const ANCON = {

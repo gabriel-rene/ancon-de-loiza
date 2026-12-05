@@ -22,6 +22,9 @@ describe('neighbourSpots', () => {
       expect(ns).toHaveLength(8);
       for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) expect(Math.hypot(ns[i].x - ns[j].x, ns[i].z - ns[j].z)).toBeGreaterThanOrEqual(0.7);
     });
+    test(`up = ${up}: a figure with no spot found throws a clear error instead of standing at an undefined spot`, () => {
+      expect(() => neighbourSpots(house, zs, 8, 7, 0)).toThrow(/neighbours: no spot on the street for figure 0/);
+    });
     test(`up = ${up}: on the street, 1.2–4 m out from the yard wall and within 3 m of the gate`, () => {
       for (const n of ns) {
         const [lx, lz] = toLocal(house, n.x, n.z), out = zs * lz - house.hz;

@@ -7,7 +7,8 @@ import { bridgeWay } from '../infrastructure/roads';
 import { waterAt } from '../ancon/geometry';
 import { fields512 } from '../ancon/testing';
 import { sampleField } from '../terrain/fields';
-import { BRIDGE_LANE, BRIDGE_MODELS, bridgeCarAt, bridgeCarCount, bridgeCars, bridgeLanes, bridgeModels } from './bridgeTraffic';
+import { ERAS } from '../data/eras';
+import { BRIDGE_LANE, BRIDGE_MODELS, PRESENT_MODELS, bridgeCarAt, bridgeCarCount, bridgeCars, bridgeLanes, bridgeModels } from './bridgeTraffic';
 import { PAINT } from './plan';
 import { pointAt } from './env';
 import { DIMS } from './models';
@@ -16,6 +17,12 @@ const G = geo as unknown as GeoBundle, f = fields512(0), groundAt = (x: number, 
 const plan = bridgePlan(bridgeWay(G), 'open', (x, z) => waterAt(f, x, z), groundAt)!;
 
 describe('bridge traffic', () => {
+  test('the present-day models are bridge-only: no era\'s ferry load names suv20 or hatch20', () => {
+    expect([...PRESENT_MODELS].sort()).toEqual(['hatch20', 'suv20']);
+    for (const e of ERAS) for (const r of e.ancon.load.value) {
+      for (const m of [...r.fixed, ...r.pool]) expect(PRESENT_MODELS, `${e.id}: ${m}`).not.toContain(m);
+    }
+  });
   const lanes = bridgeLanes(G, plan, groundAt);
   test('lanes run past both ends and keep right of the bridge axis', () => {
     expect(lanes[0].path.len).toBeGreaterThan(plan.len);

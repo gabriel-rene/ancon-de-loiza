@@ -30,7 +30,7 @@ export function memoryFade(st: CrossingState, T: CrossingTimings, riding: boolea
 
 export interface MemoryLook { setFade(fade: number): void; dispose(): void }
 
-interface Saved { m: THREE.Material; alphaHash: boolean; transparent: boolean; opacity: number; visible: boolean; color?: number; emissive?: number; emissiveIntensity?: number }
+interface Saved { m: THREE.Material; alphaHash: boolean; transparent: boolean; opacity: number; visible: boolean; color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number }
 type Lit = THREE.Material & { color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number };
 
 /**
@@ -43,7 +43,7 @@ export function applyMemoryLook(mats: readonly THREE.Material[]): MemoryLook {
   const saved: Saved[] = mats.map((m) => {
     const l = m as Lit;
     return { m, alphaHash: m.alphaHash, transparent: m.transparent, opacity: m.opacity, visible: m.visible,
-      color: l.color?.getHex(), emissive: l.emissive?.getHex(), emissiveIntensity: l.emissiveIntensity };
+      color: l.color?.clone(), emissive: l.emissive?.clone(), emissiveIntensity: l.emissiveIntensity };
   });
   for (const m of mats) {
     const l = m as Lit;
@@ -61,8 +61,8 @@ export function applyMemoryLook(mats: readonly THREE.Material[]): MemoryLook {
       for (const s of saved) {
         const m = s.m, l = m as Lit;
         m.alphaHash = s.alphaHash; m.transparent = s.transparent; m.opacity = s.opacity; m.visible = s.visible;
-        if (s.color !== undefined) l.color!.setHex(s.color);
-        if (s.emissive !== undefined) { l.emissive!.setHex(s.emissive); l.emissiveIntensity = s.emissiveIntensity; }
+        if (s.color) l.color!.copy(s.color);
+        if (s.emissive) { l.emissive!.copy(s.emissive); l.emissiveIntensity = s.emissiveIntensity; }
         m.needsUpdate = true;
       }
     },

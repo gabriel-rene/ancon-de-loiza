@@ -23,16 +23,17 @@ export function WEIGHT_SHIFT(phase: number): { period: number; yaw: number } {
  * stationLayout; `zs` = −up is the sign of its street side in footprint-local z, as casaCortijo takes it). They
  * stand 1.2–4 m out from the wall along 6 m centred on the gate, no two closer than 0.9 m. Most turn to the house;
  * the pair TALK face each other. All eight are laid out in order and the first `n` returned, so a lower tier shows
- * the same people in the same places. Pure and deterministic in (house, zs, seed).
+ * the same people in the same places. Pure and deterministic in (house, zs, seed). `tries`: random tries per figure;
+ * if none lands inside the street area it throws (never a figure at an undefined spot).
  */
-export function neighbourSpots(house: Footprint, zs: 1 | -1, n: number, seed: number): Neighbour[] {
+export function neighbourSpots(house: Footprint, zs: 1 | -1, n: number, seed: number, tries = 400): Neighbour[] {
   const r = cellRng(seed, 7, 7103), gx = gateX(house), wall = house.hz;
   const local: [number, number][] = [];   // (lx, out) per figure
   const free = (u: number, d: number) => u >= gx - SPREAD && u <= gx + SPREAD && d >= OUT[0] && d <= OUT[1] && local.every(([a, b]) => Math.hypot(a - u, b - d) >= GAP);
   for (let i = 0; i < MAX_NEIGHBOURS; i++) {
     const near = i === TALK[1] ? local[TALK[0]] : i === TURN[0] ? local[TURN[1]] : undefined;
     let best: [number, number] | null = null, bestGap = -1;
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0; k < tries; k++) {
       let u: number, d: number;
       if (near) { const a = r() * 2 * Math.PI, rad = GAP + 0.1 + 0.5 * r(); u = near[0] + rad * Math.cos(a); d = near[1] + rad * Math.sin(a); }
       else { u = gx + SPREAD * (r() + r() - 1); d = OUT[0] + (OUT[1] - OUT[0]) * r(); }
@@ -40,7 +41,8 @@ export function neighbourSpots(house: Footprint, zs: 1 | -1, n: number, seed: nu
       const g = Math.min(...local.map(([a, b]) => Math.hypot(a - u, b - d)), 9);   // fallback: the roomiest try
       if (u >= gx - SPREAD && u <= gx + SPREAD && d >= OUT[0] && d <= OUT[1] && g > bestGap) { best = [u, d]; bestGap = g; }
     }
-    local.push(best!);
+    if (!best) throw new Error(`neighbours: no spot on the street for figure ${i} after ${tries} tries`);
+    local.push(best);
   }
   const out: Neighbour[] = [];
   for (let i = 0; i < Math.min(n, MAX_NEIGHBOURS); i++) {

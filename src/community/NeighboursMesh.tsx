@@ -6,7 +6,7 @@ import { stationOf } from '../infrastructure/build';
 import { BRIDGE_WAY_POINTS, dryAtFor } from '../infrastructure/Infrastructure';
 import { FigureBatch } from '../people/figureBatch';
 import { createFigureMaterial } from '../people/material';
-import { createFigurePose, poseFigure, type Body, type FigurePose } from '../people/rig';
+import { createFigurePose, poseFigure, type Body, type FigurePose, type PoseInput } from '../people/rig';
 import { useStore } from '../state/store';
 import { sampleField, type WorldFields } from '../terrain/fields';
 import { landingPadsFor, placementFields } from '../terrain/placementFields';
@@ -31,20 +31,24 @@ export function NeighboursMesh({ near, era, n }: { near: WorldFields; era: Era; 
     const material = createFigureMaterial(), batch = new FigureBatch(Math.max(1, spots.length), material, 'hi');
     spots.forEach((s, i) => batch.setLook(i, s.look));
     const bodies: Body[] = spots.map((s) => ({ height: s.look.height, build: s.look.build, dress: s.look.dress }));
-    return { spots, material, batch, bodies, poses: spots.map(createFigurePose) as FigurePose[], shift: spots.map((s) => WEIGHT_SHIFT(s.phase)) };
+    return { spots, material, batch, bodies, poses: spots.map(createFigurePose) as FigurePose[],
+      inputs: spots.map((_, i): PoseInput => ({ kind: 'stand', phase: 0, t: 0, seed: SEED + i })), shift: spots.map((s) => WEIGHT_SHIFT(s.phase)) };
   }, [house, n]);
   useEffect(() => () => { set?.batch.dispose(); set?.material.dispose(); }, [set]);
+  // Ground heights under the figures never change: read once per layout and terrain, not every frame.
+  const ys = useMemo(() => set?.spots.map((s) => sampleField(near, near.height, s.x, s.z)) ?? [], [set, near]);
   const t = useRef(0), dirty = useRef(true);
   useEffect(() => { dirty.current = true; }, [set, near]);
   useFrame((_, dt) => {
     if (!set || (frozen && !dirty.current)) return;
     if (!frozen) t.current += Math.min(dt, 0.1);
-    const { spots, batch, bodies, poses, shift } = set;
+    const { spots, batch, bodies, poses, inputs, shift } = set;
     for (let i = 0; i < spots.length; i++) {
       const s = spots[i], w = shift[i];
       const sway = w.yaw * Math.sin(2 * Math.PI * (t.current / w.period + s.phase));
-      _w.makeRotationY(s.yaw + sway).setPosition(s.x, sampleField(near, near.height, s.x, s.z), s.z);
-      batch.set(i, _w, poseFigure(bodies[i], { kind: 'stand', phase: 0, t: t.current, seed: SEED + i }, poses[i]));
+      _w.makeRotationY(s.yaw + sway).setPosition(s.x, ys[i], s.z);
+      inputs[i].t = t.current;
+      batch.set(i, _w, poseFigure(bodies[i], inputs[i], poses[i]));
     }
     batch.commit(); dirty.current = false;
   });

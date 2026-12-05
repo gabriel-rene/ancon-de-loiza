@@ -46,7 +46,7 @@ export function Post({ sun, ao, sketch, sketchLines }: { sun: Sun; ao: boolean; 
   const camera = useThree((s) => s.camera);
   const fog = useMemo(() => new HeightFogEffect(camera), [camera]);
   const grade = useMemo(() => new GradeEffect(), []);
-  const sketchFx = useMemo(() => (sketch ? new SketchEffect(camera, sketchLines) : null), [sketch, sketchLines]);
+  const sketchFx = useMemo(() => (sketch ? new SketchEffect(sketchLines) : null), [sketch, sketchLines]);
   useEffect(() => fog.setAtmosphere(sun), [fog, sun]);
   useEffect(() => grade.set(sun.atm.exposure, sun.atm.balance, sun.atm.saturation), [grade, sun]);
   useEffect(() => () => { fog.dispose(); grade.dispose(); }, [fog, grade]);

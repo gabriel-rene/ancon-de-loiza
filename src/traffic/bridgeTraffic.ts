@@ -11,7 +11,11 @@ import { PAINT } from './plan';
 /** 40 km/h (inferred L), lane centres 2.4 m either side of the bridge axis (the 9.6 m asphalt), 1984–86 models. */
 export const BRIDGE_SPEED = 11, BRIDGE_LANE = 2.4;
 export const BRIDGE_MODELS: readonly CarModel[] = ['sedan80', 'compact80'];
-const PRESENT_MODELS: readonly CarModel[] = ['suv20', 'hatch20'];
+/** Present-day cars, the bridge's only (no era's ferry load names them; plan.ts has no paint of theirs before 2024). */
+export const PRESENT_MODELS: readonly CarModel[] = ['suv20', 'hatch20'];
+/** From this era year on the bridge carries present-day cars in the 2024 paint. */
+const PRESENT_FROM = 2000;
+const present = (eraYear: number) => eraYear >= PRESENT_FROM;
 /** Deck ↔ approach blend length at each abutment (m). */
 const BLEND = 8;
 
@@ -34,13 +38,13 @@ export function bridgeLanes(geo: GeoBundle, plan: BridgePlan, groundAt: (x: numb
 
 export interface BridgeCar { lane: 0 | 1; model: CarModel; paint: number; offset: number }
 /** The bridge's two models: present-day cars from the year 2000 on (the 2024 era), the 1984–86 pair before. */
-export const bridgeModels = (eraYear: number): readonly CarModel[] => (eraYear >= 2000 ? PRESENT_MODELS : BRIDGE_MODELS);
+export const bridgeModels = (eraYear: number): readonly CarModel[] => (present(eraYear) ? PRESENT_MODELS : BRIDGE_MODELS);
 /**
  * n cars, half per lane, evenly spaced along it (offset = share of the lane length); paint from src/traffic/plan.ts
  * (the era year's own, 1984 by default: the eras before 2024 are unchanged).
  */
 export function bridgeCars(n: number, eraYear = 1986): BridgeCar[] {
-  const per = Math.ceil(n / 2), paint = PAINT[eraYear >= 2000 ? 2024 : 1984], models = bridgeModels(eraYear);
+  const per = Math.ceil(n / 2), paint = PAINT[present(eraYear) ? 2024 : 1984], models = bridgeModels(eraYear);
   return Array.from({ length: n }, (_, k) => ({
     lane: (k % 2) as 0 | 1, model: models[(k >> 1) % 2], paint: paint[(k * 5) % paint.length], offset: Math.floor(k / 2) / per + (k % 2) * 0.37 / per,
   }));
