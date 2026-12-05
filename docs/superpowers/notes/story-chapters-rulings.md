@@ -237,8 +237,12 @@ to the side (× `up`, so + is the upstream, bridge side).
 - **Art pass (shots in the task-11 scratchpad `art/`, `seq/`):**
   - Memorial car: at 18.5 h the glass band `0x36414c` caught the sun and read as a light box behind a dark cab, like
     a pickup. **Glass `0x36414c` → `0x1c2228`**: the cabin now reads dark at golden hour and noon, one compact car
-    shape (`car-before-after.png`). New unit test "a dark car" in `memorial.test.ts` (fails on the old value). The
-    story-chapters snapshots were left as committed, so `2024-station.png` still shows the old glass.
+    shape (`car-before-after.png`). New unit test "a dark car" in `memorial.test.ts` (fails on the old value).
+    `story-chapters/2024-station.png` was regenerated after the change (the only change: the car's cabin and its
+    reflection). The other nine story shots were kept: the car does not show in them, except a 10 × 30 px sliver at
+    the right edge of `2024-shore.png` (and one pixel in `2024-sky.png`). Re-shot, `2024-shore.png` also differed in the
+    UI band: the controls had begun their idle fade (`useIdle`, 7 s after mount, before the slow software-GPU ready
+    flag). That is timing, not this branch (the 1821 re-shots showed the same fade), so the committed shot was kept.
   - Coral `0xee8f7a`: orange-salmon at 18.5 h, dusty salmon-pink at noon (`house-crop.png`). Within the range of S6's
     coral-pink; not clearly off, left (Task 4 already tuned it twice).
   - Memory ferry dither in motion (Shore, live, 12 frames 100 ms apart, departing, Medium and High): the hash pattern
