@@ -53,8 +53,10 @@ to the side (× `up`, so + is the upstream, bridge side).
     inside the pad (half-width 5). At 8 m the near edge is 5.8 m out: clear of the pad, and 2.5 m clear of the
     2024 ferry's side (beam 6.6 m) and of its rope line (the bank posts stand on ±ropeZ, 4 m inland).
   - Riverward 0.5 → −2 m: at a = 0.5 the whole platform stood on the grass, 2–3 m from the water
-    (`close-2024-dusk.png`). At a = −2 it spans a = −3.6 … −0.4 and reads as afloat at the water's edge; the
-    walkway runs from its inland edge 3 m up the bank (a = −0.4 … 2.6).
+    (`close-2024-dusk.png`). At a = −2 it spans a = −3.6 … −0.4 and stands at the water's edge. It is not afloat:
+    the waterline runs under it in the real 2024 layout, so a good part of it (about half) stands on the bank and
+    only its river side is over the water (the fauna's bank line, 0.5 m onto land, passes about 1.25 m riverward of
+    its centre). The walkway runs from its inland edge 3 m up the bank (a = −0.4 … 2.6), over grass.
   - Clear of the museum house, the yard items and the curb by > 0.5 m (tested for both `up` signs and in the
     real 2024 layout).
 - Car: a closed black hatchback shell (body, shoulder, glass band, roof, four wheels with grey hubs, two red tail
@@ -129,7 +131,10 @@ to the side (× `up`, so + is the upstream, bridge side).
   SketchEffect would run before Bloom and ToneMapping wherever it sits in the JSX: bloom glow lands on the paper and
   the paper gets tone-mapped.
 - **Ruling (controller): option A for the lines variant.** With `sketchLines`, the effect lives in its own pass
-  (`<EffectGroup>`). The 1821 chain is `[Fog, Bloom, Grade, ToneMapping] | [Sketch] | [SMAA, Vignette, Noise]`.
+  (`<EffectGroup>`). The 1821 chain is `[Fog, Bloom, Grade, ToneMapping] | [Sketch] | [SMAA, Vignette, Noise] | [Copy]`.
+  The trailing `CopyPass` is not ours: `@react-three/postprocessing` 3.1.2 appends one after all passes whenever the
+  chain holds an `EffectGroup` (`node_modules/@react-three/postprocessing/dist/index.js:418–424`), and disposes it
+  on every rebuild (no leak). Disabling the sketch pass does not remove it. (Corrected after the final review.)
   We ruled out luma-only lines (noisy on foliage, no silhouettes) and binding the depth texture by hand (relies on
   postprocessing internals).
 - **Without lines, no extra pass.** The variant declares no attribute (NONE) and its `mainImage` takes no depth, so it
@@ -137,11 +142,30 @@ to the side (× `up`, so + is the upstream, bridge side).
   `EffectPass[SMAA, HeightFog, Bloom, Grade, ToneMapping, Sketch, Vignette, Noise]`.
 - **Idle cost.** Once the amount reaches 0 (no `?sketch` pin), the driver sets `enabled = false` on the sketch's own
   pass, and the composer skips it. Disabled and enabled-at-0 frames are identical (mean difference 0.257 of 255,
-  max 2: the film-grain floor, the same as two disabled runs). Settled 1821 on High or Medium pays only for the split
-  (Fog…ToneMapping and SMAA…Noise in two passes instead of one). On Low it pays one uniform branch.
+  max 2: the film-grain floor, the same as two disabled runs). Settled 1821 on High or Medium pays **two** extra
+  full-screen passes against the single merged pass of the other eras: the split (Fog…ToneMapping and SMAA…Noise in
+  two passes instead of one) and the wrapper's trailing copy. While the sketch plays it pays **three** (the sketch
+  pass too). On Low it pays one uniform branch. The desktop numbers below (about 5 % settled and 8 % pinned against
+  1840, Medium) were measured on the real chain, so they already include the copy pass; what changes is the cause and
+  the size of the phone risk, since full-screen passes at phone DPR cost far more than on a desktop GPU.
+- **Automated cover (after the final review).** `world.spec.ts` "1821 live (q=medium, not frozen)" loads 1821
+  un-frozen at Medium and polls the `?debug=1` read-out `window.__ANCON_SKETCH__` (`{ amount, pass }`, set only in
+  1821): the sketch is on after the load card in its own pass, ends at amount 0 with the pass disabled, and the shot
+  taken while it played is brighter and paler than the settled one; then it steps to 1840 mid-sketch and checks that
+  the read-out is gone and the 1840 frame matches a fresh 1840 load (no paper tint). `qualityGovernor.test.ts` covers
+  the pause (paused after the first check → `settle` while paused and for the settle time after). **Leak cover at
+  Medium stays the hand script** `node scripts/dev/leak.mjs "q=medium"` (against `npm run dev`): a committed
+  `leak.spec.ts` cycle at `q=medium` (1986 → 2024 → 1986 → 1821, 960 × 600, frozen) was tried twice and timed out
+  inside the spec's 200 s on this machine's software GPU both times, so it was not committed. The committed leak
+  spec still runs at `q=low`, where the sketch merges into the one pass.
 - **Tier defaults (controller ruling, replaces the brief's "true on all three"):** `sketchLines` is high `true`,
-  medium `true`, low `false`. We cannot measure the two extra passes on a phone here, and Low is where weak phones
-  land. If this is wrong, Low devices get paper and wash with no ink lines. The user checks Medium on an iPhone.
+  medium `true`, low `false`. We cannot measure the extra passes (two settled, three while the sketch plays) on a
+  phone here, and Low is where weak phones land. If this is wrong, Low devices get paper and wash with no ink lines.
+  **The user's phone check (iPhone, Medium, ≥ 30 fps is the bar):** open `?era=1821&q=medium&fps=1` and read the
+  counter both during the fade (the first ~5 s after the load card goes) and settled after it; compare with
+  `?era=1840&q=medium&fps=1`. Then `?era=2024&q=medium&fps=1`. If 1821 is under 30 fps, the levers (not taken on this
+  branch, they wait for that check): `sketchLines: false` on medium (one line in `quality.ts`), or mount the lines
+  variant as our own `EffectPass` through `<primitive>`, which adds no copy pass.
 - **Settled 1821 vs before.** SMAA now runs after tone mapping instead of first in the merged pass. Against the base
   commit (`?era=1821&cam=ride&c=95&freeze=1&q=medium`), only edge pixels change (1.1 % of the scene > 8/255). The
   palm fronds and trunks are, if anything, a touch cleaner: before, they had faint light fringes from SMAA blending
@@ -226,13 +250,15 @@ to the side (× `up`, so + is the upstream, bridge side).
 
   Clean pairs only (both runs of a pair steady, p95 within 1.2 × the mean frame): 1975 −0.5, −1.5 % (mean −1.0 %);
   1840 0.0, −0.6, −3.6, −2.2 % (mean −1.6 %); 1986 −3.8, +0.5, −4.9, +2.1 % (mean −1.5 %). Verdict: every query is
-  within the 5 % bar, by side means and by clean-pair means. Confidence is limited by the shared GPU; single pairs
-  reach −4.9 %. A re-run on an idle GPU would settle it.
+  within the 5 % bar, by side means and by clean-pair means. **Plainly: this verdict was measured on a contended GPU**
+  (another process held it at 99–100 % throughout), and the "clean pairs" were picked after the runs; single pairs
+  reach −4.9 %. It is weak evidence. **A re-run on an idle GPU is recommended** before the 5 % claim is relied on. The
+  code evidence that the old eras are untouched is stronger (identical geometry, identical effect chain).
 - **New chapters, for the record (branch only, same setup; steady-regime runs):** 1821 Ride medium `sketch=1` 71.4 fps;
   2024 Ride medium 70.8; 1821 Ride low `sketch=1` 244.1; 2024 Ride low 223.5; 1821 Ride medium settled (no pin)
   73.3, 73.3; 2024 Shore medium 76.3. References in the same minutes: 1840 Ride medium 76.7, 77.3; 1975 Ride medium
-  75.4. So the settled split pass in 1821 costs about 5 % against 1840 Ride on Medium (13.6 vs 13.0 ms), the pinned
-  sketch about 8 %; 2024 Ride Medium about 8 % against 1975 Ride Medium. A first pass of the 1821 `sketch=1` and 2024
+  75.4. So settled 1821 (the split and the wrapper's copy pass) costs about 5 % against 1840 Ride on Medium (13.6 vs
+  13.0 ms), the pinned sketch (three extra passes) about 8 %; 2024 Ride Medium about 8 % against 1975 Ride Medium. A first pass of the 1821 `sketch=1` and 2024
   Ride medium runs fell in the slow regime (22.2, 20.7 fps) and was re-run.
 - **Art pass (shots in the task-11 scratchpad `art/`, `seq/`):**
   - Memorial car: at 18.5 h the glass band `0x36414c` caught the sun and read as a light box behind a dark cab, like
@@ -273,4 +299,5 @@ to the side (× `up`, so + is the upstream, bridge side).
   - 2024 does not look sad or abandoned: station view at 18.5 h and noon (`art/a-00.png`, `art/a-01.png`, see mood
     above).
   - The eight old eras kept their look (22 base-vs-branch shots, scene max difference 2–3/255, timeline marks only) and
-    their frame rate (all three queries within 5 %, clean-pair means −1.0 to −1.6 %; desktop only, on a shared GPU).
+    their frame rate (all three queries within 5 %, clean-pair means −1.0 to −1.6 %; desktop only, measured on a
+    contended GPU, so weak evidence: a re-run on an idle GPU is recommended).
