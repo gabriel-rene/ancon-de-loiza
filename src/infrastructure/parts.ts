@@ -50,10 +50,10 @@ export function fitInland(p: LandingPad, group: Footprint[], dryAt: (x: number, 
 export const dirtOf = (f: Footprint, pad: number): DirtPatch => ({ c: f.c, axis: [Math.cos(f.yaw), -Math.sin(f.yaw)], hu: f.hx + pad, hv: f.hz + pad });
 
 // ---- pieces (footprint-local x, y, z → world) ----
-/** A box of `size` centred at footprint-local (lx, y, lz), turned with the footprint (`rotZ` first, about local Z). */
-export const box = (b: PartBuilder, f: Footprint, size: [number, number, number], lx: number, y: number, lz: number, color: number, rotZ = 0) => {
+/** A box of `size` centred at footprint-local (lx, y, lz), turned with the footprint (`rotZ` first, about local Z). `grain`: the texture's v axis (default the longest side). */
+export const box = (b: PartBuilder, f: Footprint, size: [number, number, number], lx: number, y: number, lz: number, color: number, rotZ = 0, grain?: 'x' | 'y' | 'z') => {
   const [x, z] = toWorld(f, lx, lz);
-  b.box(size, [x, y, z], color, rotZ, f.yaw);
+  b.box(size, [x, y, z], color, rotZ, f.yaw, { grain });
 };
 /** Lowest and highest ground under a footprint's corners and centre. */
 export const groundRange = (f: Footprint, g: GroundAt) => {

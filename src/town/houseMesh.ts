@@ -13,9 +13,9 @@ export const HOUSE = { wall: { hut: 2.2, wood: 2.6, concrete: 2.9 }, zoco: { hut
 export const HOUSE_TRIANGLES = 160;
 const C = { post: 0x5f5549, dark: 0x1d1b19, trim: 0xe6e0d2, band: 0x3f7f7a, plinth: 0xb9b4a8, roof: 0xd8d2c4 };
 
-const box = (pb: PartBuilder, f: Footprint, size: [number, number, number], lx: number, y: number, lz: number, color: number, rotZ = 0) => {
+const box = (pb: PartBuilder, f: Footprint, size: [number, number, number], lx: number, y: number, lz: number, color: number, rotZ = 0, grain?: 'x' | 'y' | 'z') => {
   const [x, z] = toWorld(f, lx, lz);
-  pb.box(size, [x, y, z], color, rotZ, f.yaw);
+  pb.box(size, [x, y, z], color, rotZ, f.yaw, { grain });
 };
 function groundRange(f: Footprint, g: GroundAt): [number, number] {
   const hs = corners(f).map(([x, z]) => g(x, z)).concat(g(f.c[0], f.c[1]));
@@ -32,7 +32,7 @@ function posts(pb: PartBuilder, f: Footprint, g: GroundAt, top: number) {
 function gable(b: Builders, f: Footprint, top: number, wall: number) {
   const r: Footprint = { c: f.c, yaw: f.yaw + Math.PI / 2, hx: f.hz, hz: f.hx };
   const o = HOUSE.eave, run = r.hx + o, rise = Math.tan(HOUSE.tilt) * run, len = run / Math.cos(HOUSE.tilt);
-  for (const s of [-1, 1]) box(b.zinc, r, [len, 0.04, 2 * r.hz + 2 * o], (s * run) / 2, top + rise / 2 - Math.tan(HOUSE.tilt) * o, 0, 0xffffff, -s * HOUSE.tilt);   // lowered so the slab meets the wall top at the wall line
+  for (const s of [-1, 1]) box(b.zinc, r, [len, 0.04, 2 * r.hz + 2 * o], (s * run) / 2, top + rise / 2 - Math.tan(HOUSE.tilt) * o, 0, 0xffffff, -s * HOUSE.tilt, 'x');   // corrugation runs down the slope (box x); lowered so the slab meets the wall top at the wall line
   const tri = new THREE.CylinderGeometry(1, 1, 2 * r.hz, 3, 1);
   tri.rotateX(-Math.PI / 2);
   const riseIn = Math.tan(HOUSE.tilt) * r.hx;

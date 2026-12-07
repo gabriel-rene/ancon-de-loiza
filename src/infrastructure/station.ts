@@ -94,7 +94,7 @@ function posts(b: B['wood'], f: Footprint, g: GroundAt, top: number, color: numb
 /** Gable roof, ridge along local Z, slabs in `mat`; gable ends as a triangular prism in wood. */
 function gable(b: B, f: Footprint, top: number, mat: 'zinc' | 'wood', wall: number) {
   const o = 0.5, run = f.hx + o, rise = Math.tan(ROOF_TILT) * run, len = run / Math.cos(ROOF_TILT);
-  for (const s of [-1, 1]) box(b[mat], f, [len, 0.04, 2 * f.hz + 2 * o], (s * run) / 2, top + rise / 2, 0, 0xffffff, -s * ROOF_TILT);
+  for (const s of [-1, 1]) box(b[mat], f, [len, 0.04, 2 * f.hz + 2 * o], (s * run) / 2, top + rise / 2, 0, 0xffffff, -s * ROOF_TILT, mat === 'zinc' ? 'x' : undefined);   // zinc lines run down the slope
   const tri = new THREE.CylinderGeometry(1, 1, 2 * f.hz, 3, 1);
   tri.rotateX(-Math.PI / 2);
   const riseIn = Math.tan(ROOF_TILT) * f.hx;
@@ -209,7 +209,7 @@ function bar(b: B, f: Footprint, g: GroundAt, zs: 1 | -1, signOnRoof: boolean) {
   decal(b.sign, f, 'hielo', 1.5, 1.5 / regionAspect('hielo'), -1.5, floor + 1.45, zs * (f.hz + 0.012), faceZ(zs));
   // Roof: zinc over everything, overhanging the river side; a dark fascia board along the low edge.
   const rc = (0.3 - over) / 2;
-  box(b.zinc, f, [2 * f.hx + over + 0.3, 0.04, 2 * f.hz + 0.5], rc, roofY(rc) + 0.02, 0, 0xc9ae92, tilt);   // rusted
+  box(b.zinc, f, [2 * f.hx + over + 0.3, 0.04, 2 * f.hz + 0.5], rc, roofY(rc) + 0.02, 0, 0xc9ae92, tilt, 'x');   // rusted; lines run down the slope
   box(b.wood, f, [0.04, 0.22, 2 * f.hz + 0.5], -f.hx - over, roofY(-f.hx - over) - 0.08, 0, WOOD.dark.getHex());
   for (const lz of [-f.hz + 0.5, 0, f.hz - 0.5]) strut(b.wood, f, [-f.hx, roofY(-f.hx) - 0.4, lz], [-f.hx - over + 0.05, roofY(-f.hx - over) - 0.02, lz], 0.1, WOOD.dark.getHex());
   if (signOnRoof) loizaSign(b, f, 8, 0.2, zs * 0.8, roofY(0.2), 0.45);

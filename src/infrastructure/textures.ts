@@ -14,33 +14,80 @@ function canvas(w: number, h: number) {
 }
 const rgba = (r: number, g: number, b: number, a: number) => `rgba(${r | 0},${g | 0},${b | 0},${a.toFixed(3)})`;
 
+/** The concrete map's seeded layout (512 px tile): damp blotches, run-off streaks and specks. Shared by the colour and the height painter. */
+export function concreteLayout(r: () => number) {
+  const S = 512;
+  const blotches = Array.from({ length: 40 }, () => {
+    const x = r() * S, y = r() * S, rad = 20 + 90 * r();
+    return { x, y, rad, a: 0.05 + 0.08 * r() };
+  });
+  const streaks = Array.from({ length: 60 }, () => {
+    const x = r() * S, y = r() * S * 0.5, len = 60 + 200 * r(), a = 0.03 + 0.05 * r();
+    return { x, y, len, a, w: 2 + 4 * r() };
+  });
+  const specks = Array.from({ length: 6000 }, () => {
+    const dark = r() < 0.5;
+    return { dark, x: r() * S, y: r() * S };
+  });
+  return { blotches, streaks, specks };
+}
+/** Form-board lines every 64 px (0.25 m). */
+const BOARD = 64;
+
 export function paintConcrete(): HTMLCanvasElement {
-  const S = 512, [c, g] = canvas(S, S), r = cellRng(0, 0, 8101);
+  const S = 512, [c, g] = canvas(S, S), L = concreteLayout(cellRng(0, 0, 8101));
   g.fillStyle = '#ebe8e2'; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 40; i++) {   // damp blotches
-    const x = r() * S, y = r() * S, rad = 20 + 90 * r(), grd = g.createRadialGradient(x, y, 0, x, y, rad);
-    grd.addColorStop(0, rgba(110, 104, 92, 0.05 + 0.08 * r())); grd.addColorStop(1, rgba(110, 104, 92, 0));
+  for (const { x, y, rad, a } of L.blotches) {   // damp blotches
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, rgba(110, 104, 92, a)); grd.addColorStop(1, rgba(110, 104, 92, 0));
     g.fillStyle = grd; g.fillRect(x - rad, y - rad, 2 * rad, 2 * rad);
   }
-  for (let y = 0; y < S; y += 64) { g.fillStyle = rgba(90, 86, 78, 0.06); g.fillRect(0, y, S, 2); }   // form-board lines
-  for (let i = 0; i < 60; i++) {   // run-off streaks
-    const x = r() * S, y = r() * S * 0.5, len = 60 + 200 * r();
-    g.fillStyle = rgba(80, 76, 68, 0.03 + 0.05 * r()); g.fillRect(x, y, 2 + 4 * r(), len);
+  for (let y = 0; y < S; y += BOARD) { g.fillStyle = rgba(90, 86, 78, 0.06); g.fillRect(0, y, S, 2); }   // form-board lines
+  for (const { x, y, len, a, w } of L.streaks) {   // run-off streaks
+    g.fillStyle = rgba(80, 76, 68, a); g.fillRect(x, y, w, len);
   }
-  for (let i = 0; i < 6000; i++) { const v = r() < 0.5 ? 70 : 255; g.fillStyle = rgba(v, v, v, 0.06); g.fillRect(r() * S, r() * S, 1.5, 1.5); }
+  for (const { dark, x, y } of L.specks) { const v = dark ? 70 : 255; g.fillStyle = rgba(v, v, v, 0.06); g.fillRect(x, y, 1.5, 1.5); }
   return c;
 }
+
+/** Concrete relief: board-form lines (a groove and a raised lip at each board joint) and the dark specks as pits. */
+export function paintConcreteHeight(): HTMLCanvasElement {
+  const S = 512, [c, g] = canvas(S, S), L = concreteLayout(cellRng(0, 0, 8101));
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += BOARD) {
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, y, S, 2);
+    g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(0, y + 2, S, 2);
+  }
+  for (const { dark, x, y } of L.specks) {
+    if (dark) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, y, 2, 2); }
+    else { g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(x, y, 1.5, 1.5); }
+  }
+  return c;
+}
+
+/** Zinc corrugation: 16 px period across u (62.5 mm on the 2 m tile), running down canvas v. */
+export const ZINC_PITCH = 16;
 
 export function paintZinc(): HTMLCanvasElement {
   const S = 512, [c, g] = canvas(S, S), r = cellRng(0, 0, 8102);
   for (let x = 0; x < S; x++) {   // corrugation: 16 px period across u
-    const k = 0.5 + 0.5 * Math.sin((x / 16) * Math.PI * 2), v = 128 + 55 * k;
+    const k = 0.5 + 0.5 * Math.sin((x / ZINC_PITCH) * Math.PI * 2), v = 128 + 55 * k;
     g.fillStyle = rgba(v * 0.93, v * 0.96, v, 1); g.fillRect(x, 0, 1, S);
   }
   for (let i = 0; i < 70; i++) {   // rust
     const x = r() * S, y = r() * S, rad = 8 + 50 * r(), grd = g.createRadialGradient(x, y, 0, x, y, rad);
     grd.addColorStop(0, rgba(122, 64, 30, 0.25 + 0.35 * r())); grd.addColorStop(1, rgba(122, 64, 30, 0));
     g.fillStyle = grd; g.fillRect(x - rad, y - rad, 2 * rad, 2 * rad);
+  }
+  return c;
+}
+
+/** Zinc relief: the same corrugation, a smooth wave across u. */
+export function paintZincHeight(): HTMLCanvasElement {
+  const S = 512, [c, g] = canvas(S, S);
+  for (let x = 0; x < S; x++) {
+    const v = 255 * (0.5 + 0.5 * Math.sin((x / ZINC_PITCH) * Math.PI * 2));
+    g.fillStyle = `rgb(${v | 0},${v | 0},${v | 0})`; g.fillRect(x, 0, 1, S);
   }
   return c;
 }

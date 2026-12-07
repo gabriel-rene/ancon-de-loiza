@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { canvasTexture, vesselMaterials } from '../ancon/materials';
+import { addRelief, reliefTexture } from '../shape/relief';
 import type { RoadSurface } from '../data/eras';
 import type { InfraMaterialId } from './parts';
-import { paintConcrete, paintRoad, paintSigns, paintThatch, paintZinc } from './textures';
+import { paintConcrete, paintConcreteHeight, paintRoad, paintSigns, paintThatch, paintZinc, paintZincHeight } from './textures';
 
 let cache: Record<InfraMaterialId, THREE.Material> | null = null;
 /**
@@ -23,6 +24,8 @@ export function infraMaterials() {
     thatch: new THREE.MeshStandardMaterial({ map: canvasTexture(paintThatch()), vertexColors: true, roughness: 1 }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide }),
   };
+  addRelief(cache.concrete as THREE.MeshStandardMaterial, reliefTexture(paintConcreteHeight(), 5));
+  addRelief(cache.zinc as THREE.MeshStandardMaterial, reliefTexture(paintZincHeight(), 3));
   setGlow(glowLevel);
   return cache;
 }

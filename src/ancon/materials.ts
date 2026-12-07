@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VesselMaterialId } from './vessels/common';
-import { paintPlanks, paintSteel } from './textures';
+import { addRelief, reliefTexture } from '../shape/relief';
+import { paintPlanks, paintPlanksHeight, paintSteel, paintSteelHeight } from './textures';
 
 let cache: Record<VesselMaterialId, THREE.MeshStandardMaterial> | null = null;
 export const canvasTexture = (c: HTMLCanvasElement) => {
@@ -10,10 +11,13 @@ export const canvasTexture = (c: HTMLCanvasElement) => {
 };
 /** Vessel materials, built once for the app's life (vertex colours × painted detail maps). */
 export function vesselMaterials() {
-  cache ??= {
+  if (cache) return cache;
+  cache = {
     wood: new THREE.MeshStandardMaterial({ map: canvasTexture(paintPlanks()), vertexColors: true, roughness: 0.88 }),
     steel: new THREE.MeshStandardMaterial({ map: canvasTexture(paintSteel()), vertexColors: true, roughness: 0.62, metalness: 0.3 }),
     iron: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.5 }),   // colour: WOOD.iron (vertex)
   };
+  addRelief(cache.wood, reliefTexture(paintPlanksHeight(), 6));
+  addRelief(cache.steel, reliefTexture(paintSteelHeight(), 6));
   return cache;
 }
