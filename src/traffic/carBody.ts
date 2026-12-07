@@ -51,7 +51,8 @@ const ARCH = 0.05, LINER_D = 0.25, ARCH_LIP: [number, number] = [0.006, 0.014]; 
 const GLASS_IN = 0.004, FRAME = 0.03;                  // glass behind the paint; depth of a window frame (the lining sits this far inside)
 const SKIRT = 0.08, PILLAR = { a: 0.07, b: 0.08, c: 0.11, face: 0.05 };   // the cabin's foot inside the body; pillar widths (side view; `face`: seen from the front)
 
-function tint(g: THREE.BufferGeometry, sill: number): THREE.BufferGeometry {
+/** Road dust in the paint's `color`: DUST at the sill, white DUST_H above it (also the vintage cars, carVintage). */
+export function tint(g: THREE.BufferGeometry, sill: number): THREE.BufferGeometry {
   const p = g.getAttribute('position'), c = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const t = clamp((p.getY(i) - sill) / DUST_H, 0, 1); for (let k = 0; k < 3; k++) c[i * 3 + k] = mix(DUST[k], 1, t); }
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));

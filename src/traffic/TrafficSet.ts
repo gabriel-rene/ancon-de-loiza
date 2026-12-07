@@ -17,8 +17,10 @@ import type { LegCache } from './schedule';
 /**
  * Legs are two meshes per species: the upper segment is all coat (buildLegSegment(false)), the lower one carries the
  * hoof band (buildLegSegment(true)), so the knee stays clean. Worst era (1925: Model T, ox cart, horse) is 13 draw calls.
+ * Wheels: 'wheel' (disc) under the modern cars, 'wheelSpoke' under the Model T and A: one spoked mesh per era, wire if the
+ * era has a Model A, else wood (L).
  */
-export type MeshKey = `${CarModel}:${CarPart}` | 'wheel' | 'oxBody' | 'oxLegUpper' | 'oxLegLower' | 'horseBody' | 'horseLegUpper' | 'horseLegLower'
+export type MeshKey = `${CarModel}:${CarPart}` | 'wheel' | 'wheelSpoke' | 'oxBody' | 'oxLegUpper' | 'oxLegLower' | 'horseBody' | 'horseLegUpper' | 'horseLegLower'
   | 'cart:oxCart' | 'cart:caneCart' | 'cartWheel' | 'bicycle';
 
 const modelsOf = (rules: readonly LegRule[]) => {
@@ -40,6 +42,8 @@ const GAIT_FULL = 0.4;
 const CAR_KEYS = {} as Record<CarModel, MeshKey[]>;
 for (const m of ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80', 'suv20', 'hatch20'] as const) CAR_KEYS[m] = CAR_PARTS.map((p) => `${m}:${p}` as MeshKey);
 const CART_KEY = { oxCart: 'cart:oxCart', caneCart: 'cart:caneCart' } as const;
+const WHEEL_KEY = {} as Record<CarModel, MeshKey>;
+for (const m of Object.keys(CAR_KEYS) as CarModel[]) WHEEL_KEY[m] = SILHOUETTES[m].vintage ? 'wheelSpoke' : 'wheel';
 const OXEN_SIDES = [OXEN_Z, -OXEN_Z] as const;
 const _w = new THREE.Matrix4(), _p = new THREE.Matrix4(), _q = new THREE.Matrix4(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 const _rot = new THREE.Matrix4().makeRotationY(HALF_PI);   // figure +Z (forward) → model +X
@@ -101,17 +105,20 @@ export class TrafficSet {
     const add = (key: MeshKey, geo: THREE.BufferGeometry, mat: TrafficMaterialId, cap: number) => {
       if (cap <= 0) return;
       const mesh = new THREE.InstancedMesh(geo, trafficMaterials()[mat], cap);
-      mesh.castShadow = castShadow && mat !== 'glass'; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false;
+      mesh.name = key; mesh.castShadow = castShadow && mat !== 'glass'; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false;
       if (mat === 'glass') mesh.renderOrder = GLASS_ORDER;   // see-through panes after the opaque load and its people
       const slot = { key, mesh, used: 0 };
       this.slots.set(key, slot); this.list.push(slot); this.group.add(mesh); this.geos.push(geo);
     };
-    let carCap = 0;
+    const wheelCap = { wheel: 0, wheelSpoke: 0 };
     for (const k of kinds) if (isCar(k)) {
-      const g = buildCar(k, 'hi'), cap = 3 * maxOf(k); carCap += cap;
+      const g = buildCar(k, 'hi'), cap = 3 * maxOf(k);
+      wheelCap[WHEEL_KEY[k] as keyof typeof wheelCap] += cap;
       for (const p of CAR_PARTS) add(`${k}:${p}`, g[p], p, cap);
     }
-    if (carCap) add('wheel', buildWheel('hi'), 'wheel', 4 * carCap);   // no cars: no wheel geometry to build or leak
+    // No cars of a kind: no wheel geometry to build or leak.
+    if (wheelCap.wheel) add('wheel', buildWheel('hi'), 'wheel', 4 * wheelCap.wheel);
+    if (wheelCap.wheelSpoke) add('wheelSpoke', buildWheel('hi', kinds.has('modelA') ? 'wire' : 'wood'), 'wheel', 4 * wheelCap.wheelSpoke);
     const carts = (kinds.has('oxCart') ? 3 : 0) + (kinds.has('caneCart') ? 3 : 0);
     if (carts) {
       add('oxBody', buildAnimalBody('ox'), 'hide', 2 * carts);
@@ -168,7 +175,8 @@ export class TrafficSet {
           const keys = CAR_KEYS[m.kind];
           for (let i = 0; i < keys.length; i++) this.put(keys[i], fr.matrix, i === 0 ? m.paint : undefined);   // CAR_PARTS[0] is 'paint'
           const wall = WHITE_WALL.has(m.kind) ? WALL_WHITE : WALL_BLACK;   // the sidewall band's tint (applyTintMask)
-          for (let w = 0; w < 4; w++) this.put('wheel', wheelMatrix(d, w, fr.dist, fr.matrix, _p), wall);
+          const wk = WHEEL_KEY[m.kind];
+          for (let w = 0; w < 4; w++) this.put(wk, wheelMatrix(d, w, fr.dist, fr.matrix, _p), wall);
         } else if (m.kind === 'oxCart' || m.kind === 'caneCart') {
           this.put(CART_KEY[m.kind], fr.matrix);
           for (let o = 0; o < 2; o++) {

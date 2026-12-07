@@ -6,7 +6,7 @@ import { tris } from '../ancon/testing';
 import { ERAS, type CarModel } from '../data/eras';
 import { FIGURE_TRI_BUDGET_HI } from '../people/geometry';
 import { createFigurePose, sitHipHeight, type PoseInput } from '../people/rig';
-import { ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
+import { buildWheel, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
 import { isCar } from './models';
 import { CAR_MOVING, soundTaps } from '../sound/taps';
 import { LegCache } from './schedule';
@@ -71,6 +71,24 @@ describe('drivers (spec 4c §5: the upper body shows through the glass)', () => 
       }
     }
   });
+});
+
+test('the vintage eras draw one spoked wheel mesh (wire with a Model A, else wood) and no disc wheel; later eras none', () => {
+  const crew = { setExtra() {}, hideExtra() {} } as unknown as CrewSet;
+  const meshOf = (id: '1925' | '1935' | '1975', key: string) => {
+    const env = envFor(id), set = new TrafficSet(env, new LegCache(env), crew, false), mesh = set.group.getObjectByName(key) as THREE.InstancedMesh | undefined;
+    const n = mesh ? tris(mesh.geometry) : 0;
+    set.dispose();
+    return { has: mesh !== undefined, n };
+  };
+  for (const [id, kind] of [['1925', 'wood'], ['1935', 'wire']] as const) {
+    const spoke = meshOf(id, 'wheelSpoke');
+    expect(spoke.has, id).toBe(true);
+    expect(spoke.n, id).toBe(tris(buildWheel('hi', kind)));
+    expect(meshOf(id, 'wheel').has, id).toBe(false);
+  }
+  expect(meshOf('1975', 'wheelSpoke').has).toBe(false);
+  expect(meshOf('1975', 'wheel').has).toBe(true);
 });
 
 test('sound taps (spec 6b §4): moving ferry cars only, never more than the cap', () => {
