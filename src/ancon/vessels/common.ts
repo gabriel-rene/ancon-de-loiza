@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bevelBox } from '../../shape/bevelBox';
 
 export type VesselMaterialId = 'wood' | 'steel' | 'iron';
 export interface VesselPart {
@@ -19,9 +20,9 @@ const AX: Record<Axis, number> = { x: 0, y: 1, z: 2 };
 /**
  * sideAO: seam occlusion — vertex colours on the long side faces (|n.y| < 0.5, not end grain) fade from `sideAO[0]` at
  * the bottom to `sideAO[1]` at the top. grain: texture v axis, overriding the longest side (e.g. 'y' for upright steel
- * plates, so rust drips run down the hull, not along it).
+ * plates, so rust drips run down the hull, not along it). bevel: chamfer width in metres (default 0 = the plain box).
  */
-export interface BoxOpts { sideAO?: [number, number]; grain?: Axis }
+export interface BoxOpts { sideAO?: [number, number]; grain?: Axis; bevel?: number }
 
 /**
  * Planar UVs in metres / TEX_M, so texel density is the same on every part. The wood grain runs
@@ -50,7 +51,7 @@ export class PartBuilder {
   get empty() { return this.geos.length === 0; }
   /** Box; the grain runs along its longest side unless `opts.grain` says otherwise. */
   box(size: V3, at: V3, color: THREE.ColorRepresentation, rotZ = 0, rotY = 0, opts: BoxOpts = {}) {
-    const g = new THREE.BoxGeometry(size[0], size[1], size[2]).toNonIndexed();
+    const g = opts.bevel ? bevelBox(size, opts.bevel) : new THREE.BoxGeometry(size[0], size[1], size[2]).toNonIndexed();
     const grain: Axis = opts.grain ?? (size[0] >= size[1] && size[0] >= size[2] ? 'x' : size[1] >= size[2] ? 'y' : 'z');
     worldUv(g, grain, at);
     if (rotZ) g.rotateZ(rotZ);
