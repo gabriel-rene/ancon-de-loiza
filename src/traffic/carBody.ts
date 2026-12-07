@@ -153,6 +153,11 @@ function frameOf(d: MoverDims, s: Silhouette, detail: Detail): Frame {
 }
 /** Where the cabin floor, dash and seats fit (x from, x to): inside both raked, plan-curved windows; a van's starts at its cab wall. */
 export function cabinRoom(d: MoverDims, s: Silhouette): [number, number] { return frameOf(d, s, 'hi').room; }
+/** The near-tier body section at any x (clamped to the tips): a closed ring in the z–y plane, as the loft uses it (carDetails puts trim on it). */
+export function bodySectionAt(d: MoverDims, s: Silhouette): (x: number) => P3[] {
+  const f = frameOf(d, s, 'hi');
+  return (x) => bodyRing(f, clamp(x, f.xt, f.xn));
+}
 
 /** Top of the wheel arch at x; −∞ away from the wheels. */
 function archLine(f: Frame, x: number): number {

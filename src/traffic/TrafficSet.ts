@@ -9,6 +9,7 @@ import { buildAnimalBody, buildBicycle, buildCart, buildCartWheel, buildLegSegme
 import { buildCar, buildWheel, CAR_PARTS, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, wheelMatrix, type CarPart } from './carKit';
 import type { DockEnv } from './env';
 import { trafficMaterials, type TrafficMaterialId } from './materials';
+import { WALL_BLACK, WALL_WHITE, WHITE_WALL } from './wheels';
 import { DIMS, isCar, type MoverKind } from './models';
 import { createMoverFrame, moverFrame, type MoverFrame } from './motion';
 import type { LegCache } from './schedule';
@@ -166,7 +167,8 @@ export class TrafficSet {
           }
           const keys = CAR_KEYS[m.kind];
           for (let i = 0; i < keys.length; i++) this.put(keys[i], fr.matrix, i === 0 ? m.paint : undefined);   // CAR_PARTS[0] is 'paint'
-          for (let w = 0; w < 4; w++) this.put('wheel', wheelMatrix(d, w, fr.dist, fr.matrix, _p));
+          const wall = WHITE_WALL.has(m.kind) ? WALL_WHITE : WALL_BLACK;   // the sidewall band's tint (applyTintMask)
+          for (let w = 0; w < 4; w++) this.put('wheel', wheelMatrix(d, w, fr.dist, fr.matrix, _p), wall);
         } else if (m.kind === 'oxCart' || m.kind === 'caneCart') {
           this.put(CART_KEY[m.kind], fr.matrix);
           for (let o = 0; o < 2; o++) {

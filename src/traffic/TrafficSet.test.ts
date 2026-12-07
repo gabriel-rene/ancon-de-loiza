@@ -21,10 +21,11 @@ vi.mock('./materials', async () => {
 });
 
 describe('budget (spec 4c §7), measured on a real TrafficSet per era', () => {
-  // TODO(Task 8): back to the 80 000 of spec 4c §7. The lofted cars (Look Task 5, about 5000 triangles each) are all still
-  // built `hi`; until the near / far switch puts the far ones in `lo` (Look §4) the worst era, 1984, draws about 143 000.
-  const TRIS_ALL_HI = 150_000;
-  test('at most 14 meshes (draw calls, shadow twins aside) and, while every car is `hi`, 150 000 triangles drawn at once, people included', () => {
+  // TODO(Task 8): back to the 80 000 of spec 4c §7. Every car is still built `hi` until the near / far switch puts the far
+  // ones in `lo` (Look §4): lofted bodies (Task 5), per-model trim and 480-triangle round wheels (Task 6). The worst era,
+  // 1984, measures 182 708 (ruling R13); the all-`hi` state never ships.
+  const TRIS_ALL_HI = 185_000;
+  test('at most 14 meshes (draw calls, shadow twins aside) and, while every car is `hi`, 185 000 triangles drawn at once, people included', () => {
     for (const e of ERAS) {
       // Drivers and attendants go into the crew's figure batch: count the visible ones at the hi-tier figure budget.
       const shown = new Set<number>();

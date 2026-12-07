@@ -16,7 +16,7 @@ describe('buildCar', () => {
       expect(b.min.x, m).toBeCloseTo(-(d.wheelbase / 2 + rearOverhang(d)), 1);
       expect(b.max.y, m).toBeLessThanOrEqual(d.height + 0.35);   // roof sign / mast allowed above
       expect(b.min.y, m).toBeGreaterThanOrEqual(0.1);             // wheels are separate; the body clears the ground
-      expect(b.max.z - b.min.z, m).toBeLessThanOrEqual(d.width + 0.02);
+      expect(b.max.z - b.min.z, m).toBeLessThanOrEqual(d.width + (detail === 'hi' && !SILHOUETTES[m].vintage ? 0.24 : 0.02));   // hi: door mirrors (Look §8)
       expect(CAR_PARTS.reduce((n, p) => n + tris(g[p]), 0), `${m} ${detail}`).toBeLessThanOrEqual(CAR_TRIS[detail]);
       expect(g.paint.getAttribute('color').count, m).toBe(g.paint.getAttribute('position').count);   // the dust (white on the vintage cars); the paint itself is the instance colour
       for (const p of ['glass', 'trim', 'dark'] as const) expect(g[p].getAttribute('position').count, `${m} ${p}`).toBeGreaterThan(0);

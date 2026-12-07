@@ -1,9 +1,10 @@
 import { Environment } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { Atmosphere } from '../geo/atmosphere';
+import { useStore } from '../state/store';
 import { shadowFocus, shadowSetupFor, type ShadowFocusResult, type ShadowSetup } from './shadowFocus';
 import { patchSkyShader } from './skyShader';
 import type { Sun } from './useSun';
@@ -102,11 +103,14 @@ export function SkyAndLight({ sun, shadowMap, shadowHalf }: { sun: Sun; shadowMa
   // Do NOT key or remount this <Environment> (or <SkyAndLight> itself): three never frees the PMREM made from a
   // render-target environment, so every remount leaks a texture + framebuffer (tests/e2e/leak.spec.ts catches it).
   const envSky = useMemo(() => <SkyDome dir={sun.dir} atm={sun.atm} />, [sun]);
+  // Look §8: a sharper sky for paint and chrome, 256 px on high and medium (128 on low). Read once, at mount: a new
+  // resolution would rebuild the PMREM, and that one is never freed (see above).
+  const [envRes] = useState(() => (useStore.getState().quality === 'low' ? 128 : 256));
 
   return (
     <>
       <SkyDome dir={sun.dir} atm={atm} />
-      <Environment resolution={128} frames={1}>{envSky}</Environment>
+      <Environment resolution={envRes} frames={1}>{envSky}</Environment>
       {/* Sky fill: the PMREM sky alone left shadows black, so houses and groves seen from the Sky view stood
           on dark blocks (6a open items 3 and 4). Cool sky from above, warm earth bounce from below. */}
       <hemisphereLight color={new THREE.Color(...atm.fogAway)} groundColor={new THREE.Color(0.30, 0.22, 0.12)} intensity={atm.fillIntensity} />

@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarModel } from '../data/eras';
 import { buildShell, cabinRoom, shape3d } from './carBody';
+import { buildDetails } from './carDetails';
 import { DIMS, rearOverhang, type MoverDims } from './models';
 
 export { bodyTop, buildShell, roofLine, shape3d } from './carBody';
+export { buildWheel, WHEEL_TRIS, type WheelKind } from './wheels';
 
 export type CarPart = 'paint' | 'glass' | 'trim' | 'dark';
 export const CAR_PARTS: readonly CarPart[] = ['paint', 'glass', 'trim', 'dark'];
 export type Detail = 'hi' | 'lo';
 export const CAR_TRIS: Record<Detail, number> = { hi: 9000, lo: 1400 };
-export const WHEEL_TRIS: Record<Detail, number> = { hi: 160, lo: 88 };
 
 /**
  * Side view of one model (model frame, m). The lower body runs from the tail to the nose along `sill`, over two
@@ -126,32 +127,40 @@ function join(list: THREE.BufferGeometry[]) { const m = mergeGeometries(list, fa
 
 /**
  * A modern car: the lofted shell (carBody: body, cabin, cut glass, arches), the hollow cabin's seats, dash and wheel on
- * 'hi' (spec 4c §5: the drivers' upper bodies show through the glass), and the plain details of phase 4c.
+ * 'hi' (spec 4c §5: the drivers' upper bodies show through the glass), and its trim: on 'hi' the details of Look §8
+ * (carDetails), on 'lo' (the bridge, far away) plain bars, lamps and a grille refitted to the tapered ends.
  */
 function modern(model: CarModel, detail: Detail) {
   const d = DIMS[model], s = SILHOUETTES[model], k = shape3d(s), wb2 = d.wheelbase / 2, xn = wb2 + d.front, xt = -(wb2 + rearOverhang(d));
-  const R = d.wheelR + 0.05, shell = buildShell(d, s, detail), van = s.glass0 !== undefined;
-  // The nose and the tail are tapered and round: bars, lamps and lights keep to the flat of each end and reach back into the body.
-  const end = Math.min(0.14, Math.max(0.03, 0.9 * k.corner)), wN = d.width / 2 * k.noseTaper, wT = d.width / 2 * k.tailTaper;
-  const bumper = s.chrome ? C.chrome : C.black, seg = detail === 'hi' ? 10 : 6, ly = s.noseY - 0.14, lz = Math.min(d.width / 2 - 0.26, wN - 0.1), tz = Math.min(d.width / 2 - 0.26, wT - end - 0.09);
-  const trim = merge([
-    ...shell.trim,
-    colored(boxAt(0.1, 0.12, 2 * wN - 0.04, xn - 0.03, s.sill + 0.12, 0), bumper),
-    colored(boxAt(0.1, 0.12, 2 * wT - 0.04, xt + 0.03, s.sill + 0.12, 0), bumper),
-    ...[-1, 1].map((side) => colored(cylX(0.085, 0.04 + end, xn + 0.005 - end / 2, ly, side * lz, seg), C.chrome)),
-  ]);
+  const R = d.wheelR + 0.05, shell = buildShell(d, s, detail), van = s.glass0 !== undefined, hi = detail === 'hi';
   const [x0, x1] = cabinRoom(d, s);
   const darkParts = [
     ...shell.dark,
-    colored(boxAt(0.03, Math.max(0.08, s.noseY - s.sill - 0.3), d.width - 0.7, xn - 0.005, (s.noseY + s.sill + 0.2) / 2, 0), C.grille),
-    ...[-1, 1].map((side) => colored(boxAt(0.03 + end, 0.12, 0.28, xt - 0.005 + end / 2, s.tailY - 0.12, side * tz), C.tail)),
     colored(boxAt(d.wheelbase - 2 * R, Math.max(0.05, s.sill - UNDER_Y), d.width * 0.8, 0, (s.sill + UNDER_Y) / 2, 0), C.under),
-    ...(detail === 'hi' ? interior(model, x0, x1, d.width * s.cabinW, s.belt, s.roof - RT, !van) : []),
-    ...[-1, 1].map((side) => colored(cylX(0.075, 0.03, xn + 0.02, ly, side * lz, seg), C.lamp)),
+    ...(hi ? interior(model, x0, x1, d.width * s.cabinW, s.belt, s.roof - RT, !van) : []),
   ];
+  const trimParts = [...shell.trim];
+  if (hi) {
+    const det = buildDetails(model, d, s, shell);
+    trimParts.push(...det.trim); darkParts.push(...det.dark);
+  } else {
+    // The nose and the tail are tapered and round: bars, lamps and lights keep to the flat of each end and reach back into the body.
+    const end = Math.min(0.14, Math.max(0.03, 0.9 * k.corner)), wN = d.width / 2 * k.noseTaper, wT = d.width / 2 * k.tailTaper;
+    const bumper = s.chrome ? C.chrome : C.black, seg = 6, ly = s.noseY - 0.14, lz = Math.min(d.width / 2 - 0.26, wN - 0.1), tz = Math.min(d.width / 2 - 0.26, wT - end - 0.09);
+    trimParts.push(
+      colored(boxAt(0.1, 0.12, 2 * wN - 0.04, xn - 0.03, s.sill + 0.12, 0), bumper),
+      colored(boxAt(0.1, 0.12, 2 * wT - 0.04, xt + 0.03, s.sill + 0.12, 0), bumper),
+      ...[-1, 1].map((side) => colored(cylX(0.085, 0.04 + end, xn + 0.005 - end / 2, ly, side * lz, seg), C.chrome)),
+    );
+    darkParts.push(
+      colored(boxAt(0.03, Math.max(0.08, s.noseY - s.sill - 0.3), d.width - 0.7, xn - 0.005, (s.noseY + s.sill + 0.2) / 2, 0), C.grille),
+      ...[-1, 1].map((side) => colored(boxAt(0.03 + end, 0.12, 0.28, xt - 0.005 + end / 2, s.tailY - 0.12, side * tz), C.tail)),
+      ...[-1, 1].map((side) => colored(cylX(0.075, 0.03, xn + 0.02, ly, side * lz, seg), C.lamp)),
+    );
+  }
   if (s.sign) darkParts.push(colored(boxAt(0.55, 0.16, 0.28, (s.c0 + s.c1) / 2, s.roof + k.crown + 0.07, 0), C.sign));
   if (s.mast) darkParts.push(colored(new THREE.CylinderGeometry(0.025, 0.03, 0.3, 5).translate(s.c0 + 0.4, s.roof + 0.15, -d.width * 0.3), C.black));
-  return { paint: join(shell.paint), glass: join(shell.glass), trim, dark: merge(darkParts) };
+  return { paint: join(shell.paint), glass: join(shell.glass), trim: merge(trimParts), dark: merge(darkParts) };
 }
 
 function vintage(model: CarModel, detail: Detail) {
@@ -221,15 +230,6 @@ export function buildCar(model: CarModel, detail: Detail): Record<CarPart, THREE
   for (const p of CAR_PARTS) g[p].computeVertexNormals();
   g.paint.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.paint.getAttribute('position').count * 3).fill(1), 3));
   return g;
-}
-
-/** Unit wheel (radius 1, axle along z): dark tyre, grey rim, chrome hubcap. Segment counts are multiples of 4, so the rim reaches ±1 on both axes. */
-export function buildWheel(detail: Detail): THREE.BufferGeometry {
-  const seg = detail === 'hi' ? 12 : 8, w = 0.56;
-  const tyre = colored(new THREE.CylinderGeometry(1, 1, w, seg, 1).rotateX(Math.PI / 2), 0x151515);
-  const rim = colored(new THREE.CylinderGeometry(0.68, 0.68, w + 0.02, seg, 1).rotateX(Math.PI / 2), 0x5a5a58);
-  const cap = colored(new THREE.CylinderGeometry(0.42, 0.45, w + 0.06, detail === 'hi' ? 10 : 6, 1).rotateX(Math.PI / 2), 0xcfcfca);
-  return merge([tyre, rim, cap]);
 }
 
 /** The four wheel positions (front/rear × right/left): model-local x and z signs. */
