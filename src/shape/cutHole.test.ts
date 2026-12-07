@@ -111,3 +111,29 @@ describe('boxHole', () => {
     expect(Math.abs(area(cut.removed) - 0.6 * 0.6)).toBeLessThan(1e-6);
   });
 });
+
+describe('holes that meet the border', () => {
+  const edge = cutHole(grid(20, 2), circleHole(1, 0, 0.5));   // centred on the right border
+  const down = (p: THREE.Vector3, out: THREE.Vector3) => out.set(p.x, p.y, p.z - 0.1);
+  it('gives one arc, no ring, from border to border', () => {
+    expect(edge.loops).toHaveLength(0); expect(edge.arcs).toHaveLength(1);
+    const p = edge.geometry.getAttribute('position'), arc = edge.arcs[0];
+    for (const v of arc) expect(Math.abs(Math.hypot(p.getX(v) - 1, p.getY(v)) - 0.5)).toBeLessThan(1e-4);
+    for (const v of [arc[0], arc[arc.length - 1]]) expect(Math.abs(p.getX(v) - 1)).toBeLessThan(1e-4);
+    expect(Math.abs(area(edge.geometry) + area(edge.removed) - 4)).toBeLessThan(1e-6);
+  });
+  it('an open extrusion has no band across the gap', () => {
+    const arc = edge.arcs[0], band = extrudeLoop(edge.geometry, arc, down, { open: true });
+    expect(tris(band)).toBe(2 * (arc.length - 1));
+    expect(openEdges(band)).toBe(2 * (arc.length - 1) + 2);
+  });
+  it('throws where the cut edge touches itself', () => {
+    // two square holes that meet at the origin vertex
+    const q = (x: number, y: number, left: boolean) => (left ? x <= 1e-6 && y >= -1e-6 && x >= -0.3 && y <= 0.3 : x >= -1e-6 && y <= 1e-6 && x <= 0.3 && y >= -0.3);
+    const bowtie = { inside: (p: THREE.Vector3) => q(p.x, p.y, true) || q(p.x, p.y, false), snap: (p: THREE.Vector3, out: THREE.Vector3) => out.copy(p) };
+    expect(() => cutHole(grid(20, 2), bowtie)).toThrow(/meets itself/);
+  });
+  it('cap and open together throw', () => {
+    expect(() => extrudeLoop(edge.geometry, edge.arcs[0], down, { cap: true, open: true })).toThrow();
+  });
+});

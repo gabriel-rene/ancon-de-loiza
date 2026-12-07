@@ -12,11 +12,13 @@ const MIN_AREA = 1e-9;     // a triangle thinner than this after snapping is dro
 /**
  * Indexed mesh in, two indexed meshes out. A triangle with all three vertices inside goes to `removed`. An inside vertex
  * that also belongs to a triangle that stays is snapped to the edge (in both meshes). Zero-area triangles are dropped.
- * `loops`: the new boundary of `geometry`, as ordered vertex indices, one array per opening.
+ * `loops`: the new boundary of `geometry`, as ordered vertex indices, one closed ring per opening.
+ * `arcs`: where the hole meets the input's own border, the cut edge is an open chain, border end to border end. Edges the input
+ * already had on its border are not cut edges. Throws if the cut edge touches itself at a vertex.
  * Both outputs are compacted (only used vertices) and keep every attribute. Normals of snapped vertices are recomputed from
  * the output's own triangles (area-weighted), so no vertex keeps a normal from before the move; other normals are carried.
  */
-export function cutHole(g: THREE.BufferGeometry, hole: Hole): { geometry: THREE.BufferGeometry; removed: THREE.BufferGeometry; loops: number[][] } {
+export function cutHole(g: THREE.BufferGeometry, hole: Hole): { geometry: THREE.BufferGeometry; removed: THREE.BufferGeometry; loops: number[][]; arcs: number[][] } {
   const index = g.index;
   if (!index) throw new Error('cutHole needs an indexed geometry');
   const src = g.getAttribute('position'), count = src.count, ia = index.array;
@@ -60,26 +62,41 @@ export function cutHole(g: THREE.BufferGeometry, hole: Hole): { geometry: THREE.
   };
   const kept = solid(keptTris), gone = solid(removedTris);
 
-  // The new boundary: edges used once by the kept triangles, with both ends snapped. They run with the material on their left.
+  // The new boundary: edges used once by the kept triangles that the cut made (an edge already on the input's border is not one),
+  // with both ends snapped. They run with the material on their left.
   const M = count + 1, edgeKey = (a: number, b: number) => Math.min(a, b) * M + Math.max(a, b);
-  const uses = new Map<number, number>();
+  const inputUses = new Map<number, number>(), uses = new Map<number, number>();
+  for (let t = 0; t < ia.length; t += 3) for (let e = 0; e < 3; e++) { const k = edgeKey(ia[t + e], ia[t + (e + 1) % 3]); inputUses.set(k, (inputUses.get(k) ?? 0) + 1); }
+  const border = new Set<number>();
+  for (let t = 0; t < ia.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = ia[t + e], b = ia[t + (e + 1) % 3];
+    if (inputUses.get(edgeKey(a, b)) === 1) border.add(edgeKey(canon[a], canon[b]));
+  }
   for (let t = 0; t < kept.length; t += 3) for (let e = 0; e < 3; e++) { const k = edgeKey(kept[t + e], kept[t + (e + 1) % 3]); uses.set(k, (uses.get(k) ?? 0) + 1); }
-  const next = new Map<number, number>();
+  const next = new Map<number, number>(), hasIn = new Set<number>();
   for (let t = 0; t < kept.length; t += 3) for (let e = 0; e < 3; e++) {
-    const a = kept[t + e], b = kept[t + (e + 1) % 3];
-    if (snapped[a] && snapped[b] && uses.get(edgeKey(a, b)) === 1) next.set(a, b);
+    const a = kept[t + e], b = kept[t + (e + 1) % 3], k = edgeKey(a, b);
+    if (!snapped[a] || !snapped[b] || uses.get(k) !== 1 || border.has(k)) continue;
+    if (next.has(a) || hasIn.has(b)) throw new Error('cutHole: the cut edge meets itself at a vertex (two holes touch, or a `where` leaves a one-vertex bridge)');
+    next.set(a, b); hasIn.add(b);
   }
-  const rawLoops: number[][] = [];
-  while (next.size) {
-    const start = next.keys().next().value as number, loop = [start];
-    let cur = next.get(start);
-    next.delete(start);
-    while (cur !== undefined && cur !== start) { loop.push(cur); const nx = next.get(cur); next.delete(cur); cur = nx; }
-    if (loop.length >= 3) rawLoops.push(loop);
-  }
+  // Chains with no edge into their first vertex run border to border (arcs); what is left is closed rings.
+  const rawLoops: number[][] = [], rawArcs: number[][] = [];
+  const walk = (start: number): number[] => {
+    const chain = [start];
+    for (let cur = next.get(start); cur !== undefined; cur = next.get(cur)) {
+      next.delete(chain[chain.length - 1]);
+      if (cur === start) return chain;
+      chain.push(cur);
+    }
+    next.delete(chain[chain.length - 1]);
+    return chain;
+  };
+  for (const a of [...next.keys()]) if (next.has(a) && !hasIn.has(a)) rawArcs.push(walk(a));
+  while (next.size) rawLoops.push(walk(next.keys().next().value as number));
 
   const geometry = compact(g, pos, kept, snapped), removed = compact(g, pos, gone, snapped);
-  return { geometry: geometry.geometry, removed: removed.geometry, loops: rawLoops.map((l) => l.map((i) => geometry.remap.get(i)!)) };
+  return { geometry: geometry.geometry, removed: removed.geometry, loops: rawLoops.map((l) => l.map((i) => geometry.remap.get(i)!)), arcs: rawArcs.map((l) => l.map((i) => geometry.remap.get(i)!)) };
 }
 
 /** A geometry of just these triangles: used vertices only, every attribute carried, positions taken from `pos`. */
@@ -117,14 +134,15 @@ function renormal(g: THREE.BufferGeometry, nor: THREE.BufferAttribute, verts: nu
   });
 }
 
-/** A band from a boundary loop to its offset copy (own vertices, so the lip edge is a crease); `cap` closes the far end with a fan. */
-export function extrudeLoop(g: THREE.BufferGeometry, loop: number[], offset: (p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3, opts?: { cap?: boolean }): THREE.BufferGeometry {
+/** A band from a boundary loop to its offset copy (own vertices, so the lip edge is a crease); `cap` closes the far end with a fan; `open` leaves the gap between the last and first vertex (for an arc). */
+export function extrudeLoop(g: THREE.BufferGeometry, loop: number[], offset: (p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3, opts?: { cap?: boolean; open?: boolean }): THREE.BufferGeometry {
+  if (opts?.cap && opts.open) throw new Error('extrudeLoop: cap needs a closed loop');
   const n = loop.length, src = g.getAttribute('position'), p = new THREE.Vector3(), q = new THREE.Vector3();
   const pos: number[] = [], idx: number[] = [];
   for (const i of loop) pos.push(src.getX(i), src.getY(i), src.getZ(i));                                   // 0..n-1: the loop
   for (const i of loop) { offset(p.fromBufferAttribute(src, i), q); pos.push(q.x, q.y, q.z); }              // n..2n-1: the offset ring
   // Loops run with the material on their left, so (a, a', b) faces into the hole.
-  for (let k = 0; k < n; k++) { const a = k, b = (k + 1) % n; idx.push(a, n + a, b, b, n + a, n + b); }
+  for (let k = 0; k < (opts?.open ? n - 1 : n); k++) { const a = k, b = (k + 1) % n; idx.push(a, n + a, b, b, n + a, n + b); }
   if (opts?.cap) {
     const base = 2 * n;                                                                // own ring + centre, so the cap edge is a crease
     let cx = 0, cy = 0, cz = 0;
