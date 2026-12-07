@@ -5,8 +5,9 @@ import type { CarModel, LegRule } from '../data/eras';
 import { CAR_CAP, CAR_MOVING, soundTaps } from '../sound/taps';
 import { dressFigure, type FigureLook } from '../people/palettes';
 import { createFigurePose, poseFigure, segmentMatrix, sitHipHeight, type Body, type FigurePose, type PoseInput, type V3 } from '../people/rig';
-import { buildAnimalBody, buildBicycle, buildCart, buildCartWheel, buildLegSegment, legMatrices, OXEN_Z, oxenCentreX } from './animals';
+import { ANIMAL_BONES, ANIMAL_COLORS, ANIMAL_SLOTS, buildAnimal, buildBicycle, buildCart, buildCartWheel, legMatrices, OXEN_Z, oxenCentreX, type Species } from './animals';
 import { isFar } from '../shape/lod';
+import { applySkin, BoneTexture, skinnedMesh } from '../shape/skin';
 import { buildCar, buildWheel, CAR_PARTS, mergeCarLo, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, wheelMatrix, type CarPart } from './carKit';
 import type { DockEnv } from './env';
 import { trafficMaterials, type TrafficMaterialId } from './materials';
@@ -16,13 +17,13 @@ import { createMoverFrame, moverFrame, type MoverFrame } from './motion';
 import type { LegCache } from './schedule';
 
 /**
- * Legs are two meshes per species: the upper segment is all coat (buildLegSegment(false)), the lower one carries the
- * hoof band (buildLegSegment(true)), so the knee stays clean. Worst era (1925: Model T, ox cart, horse) is 13 draw calls.
+ * Animals (Look §8): one skinned mesh per species ('ox', 'horse'): every animal is a row of the species' BoneTexture (body
+ * and eight leg bones, coat tint in colour slot 0), drawn by one instanced mesh with its own skinned hide material.
  * Wheels: 'wheel' (disc) under the modern cars, 'wheelSpoke' under the Model T and A: one spoked mesh per era, wire if the
  * era has a Model A, else wood (L).
  * Far cars (Look §4, ruling P4): one merged `${model}:lo` mesh per model and 'wheelLo' (disc, the era's rim colour) under them.
  */
-export type MeshKey = `${CarModel}:${CarPart}` | `${CarModel}:lo` | 'wheel' | 'wheelSpoke' | 'wheelLo' | 'oxBody' | 'oxLegUpper' | 'oxLegLower' | 'horseBody' | 'horseLegUpper' | 'horseLegLower'
+export type MeshKey = `${CarModel}:${CarPart}` | `${CarModel}:lo` | 'wheel' | 'wheelSpoke' | 'wheelLo' | Species
   | 'cart:oxCart' | 'cart:caneCart' | 'cartWheel' | 'bicycle';
 
 const modelsOf = (rules: readonly LegRule[]) => {
@@ -53,7 +54,7 @@ for (const m of Object.keys(CAR_KEYS) as CarModel[]) WHEEL_KEY[m] = SILHOUETTES[
 const OXEN_SIDES = [OXEN_Z, -OXEN_Z] as const;
 const _w = new THREE.Matrix4(), _p = new THREE.Matrix4(), _q = new THREE.Matrix4(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 const _rot = new THREE.Matrix4().makeRotationY(HALF_PI);   // figure +Z (forward) → model +X
-const _legs = Array.from({ length: 8 }, () => new THREE.Matrix4());
+const _legs = Array.from({ length: 8 }, () => new THREE.Matrix4()), _id = new THREE.Matrix4();
 const _c = new THREE.Color();
 /**
  * Scratch hand targets (figure-local): steering wheel grips (y set per driver); the handlebar grip for a walker on the
@@ -86,7 +87,7 @@ export function seatDriver(kind: CarModel, at: readonly number[], body: Body, in
   return y;
 }
 
-interface Slot { key: MeshKey; mesh: THREE.InstancedMesh; used: number }
+interface Slot { key: MeshKey; mesh: THREE.InstancedMesh; used: number; skin?: BoneTexture }
 
 /**
  * The ferry load of one era: instanced meshes per model part (created only for the kinds the era uses),
@@ -103,6 +104,8 @@ export class TrafficSet {
   private readonly inputs: PoseInput[];
   private readonly perLeg: number;
   private readonly geos: THREE.BufferGeometry[] = [];
+  /** Per species drawn: its bone texture, skinned hide material and slot (one row per animal). Made and disposed here. */
+  private readonly skins: Partial<Record<Species, { tex: BoneTexture; mat: THREE.Material; slot: Slot }>> = {};
   /** Per mover slot (leg mod 3 × perLeg + mover): 1 while the car is drawn far (isFar). Made once. */
   private readonly far: Uint8Array;
   /** The leg each of the three slot blocks last held (a new leg starts near / far afresh). */
@@ -136,17 +139,25 @@ export class TrafficSet {
     if (wheelCap.wheelSpoke) add('wheelSpoke', buildWheel('hi', spokes), 'wheel', 4 * wheelCap.wheelSpoke);
     if (wheelCap.wheel + wheelCap.wheelSpoke) add('wheelLo', buildWheel('lo', wheelCap.wheelSpoke ? spokes : 'disc'), 'wheel', 4 * (wheelCap.wheel + wheelCap.wheelSpoke));
     const carts = (kinds.has('oxCart') ? 3 : 0) + (kinds.has('caneCart') ? 3 : 0);
+    const animal = (sp: Species, cap: number) => {
+      const tex = new BoneTexture(cap, { bones: ANIMAL_BONES, colors: ANIMAL_SLOTS }), mat = trafficMaterials().hide.clone();
+      mat.vertexColors = false;   // colours come from the bone texture's slots
+      mat.customProgramCacheKey = () => 'ancon-hide';
+      applySkin(mat, tex);
+      for (let r = 0; r < cap; r++) ANIMAL_COLORS[sp].forEach((hex, c) => tex.setColor(r, c + 1, hex));
+      const geo = buildAnimal(sp), mesh = skinnedMesh(geo, mat, tex, cap);
+      mesh.name = sp; mesh.castShadow = castShadow; mesh.receiveShadow = true; mesh.count = 0; mesh.visible = false;
+      const slot: Slot = { key: sp, mesh, used: 0, skin: tex };
+      this.slots.set(sp, slot); this.list.push(slot); this.group.add(mesh); this.geos.push(geo);
+      this.skins[sp] = { tex, mat, slot };
+    };
     if (carts) {
-      add('oxBody', buildAnimalBody('ox'), 'hide', 2 * carts);
-      add('oxLegUpper', buildLegSegment(false), 'hide', 8 * carts); add('oxLegLower', buildLegSegment(true), 'hide', 8 * carts);
+      animal('ox', 2 * carts);
       add('cartWheel', buildCartWheel(), 'wood', 2 * carts);
     }
     if (kinds.has('oxCart')) add('cart:oxCart', buildCart('oxCart'), 'wood', 3);
     if (kinds.has('caneCart')) add('cart:caneCart', buildCart('caneCart'), 'wood', 3);
-    if (kinds.has('horse')) {
-      add('horseBody', buildAnimalBody('horse'), 'hide', 3);
-      add('horseLegUpper', buildLegSegment(false), 'hide', 12); add('horseLegLower', buildLegSegment(true), 'hide', 12);
-    }
+    if (kinds.has('horse')) animal('horse', 3);
     if (kinds.has('bicycle')) add('bicycle', buildBicycle(), 'bike', 3 * maxOf('bicycle'));
     const looks = trafficLooks(env);
     this.frames = Array.from({ length: 3 * Math.max(1, this.perLeg) }, createMoverFrame);
@@ -163,9 +174,13 @@ export class TrafficSet {
     slot.used++;
   }
 
-  /** Four legs: uppers (legMatrices out[0..3]) and lowers (out[4..7]) into their own meshes, tinted with the coat. */
-  private legs(upper: MeshKey, lower: MeshKey, tint: number) {
-    for (let i = 0; i < 4; i++) { this.put(upper, _legs[i], tint); this.put(lower, _legs[i + 4], tint); }
+  /** One animal at `world` (its own frame: hooves on y = 0, +X forward): body and leg bones into the next row, coat tint in slot 0. */
+  private animal(sp: Species, world: THREE.Matrix4, dist: number, gait: number, coat: number) {
+    const s = this.skins[sp]!, row = s.slot.used++;
+    s.tex.setBone(row, 0, world, _id.elements, 0);
+    legMatrices(sp, dist, gait, _id, _legs);
+    for (let i = 0; i < 8; i++) s.tex.setBone(row, 1 + i, world, _legs[i].elements, 0);
+    s.tex.setColor(row, 0, coat);
   }
 
   /**
@@ -212,9 +227,7 @@ export class TrafficSet {
           this.put(CART_KEY[m.kind], fr.matrix);
           for (let o = 0; o < 2; o++) {
             _w.makeTranslation(oxenCentreX(m.kind), 0, OXEN_SIDES[o]); _p.multiplyMatrices(fr.matrix, _w);
-            this.put('oxBody', _p, m.paint);
-            legMatrices('ox', fr.dist, gait, _p, _legs);
-            this.legs('oxLegUpper', 'oxLegLower', m.paint);
+            this.animal('ox', _p, fr.dist, gait, m.paint);
           }
           const spin = fr.dist / d.wheelR;
           for (let o = 0; o < 2; o++) {
@@ -222,16 +235,16 @@ export class TrafficSet {
             this.put('cartWheel', _p.multiplyMatrices(fr.matrix, _w));
           }
         } else if (m.kind === 'horse') {
-          this.put('horseBody', fr.matrix, m.paint);
-          legMatrices('horse', fr.dist, gait, fr.matrix, _legs);
-          this.legs('horseLegUpper', 'horseLegLower', m.paint);
+          this.animal('horse', fr.matrix, fr.dist, gait, m.paint);
         } else if (m.kind === 'bicycle') this.put('bicycle', fr.matrix, m.paint);
       }
       for (let k = slot0 + person; k < slot0 + this.perLeg; k++) this.crew.hideExtra(k);
     }
     for (let i = 0; i < this.list.length; i++) {
-      const mesh = this.list[i].mesh, used = this.list[i].used;
-      mesh.count = used; mesh.visible = used > 0; mesh.instanceMatrix.needsUpdate = true;
+      const { mesh, used, skin } = this.list[i];
+      mesh.count = used; mesh.visible = used > 0;
+      if (skin) { if (used) skin.commit(); continue; }   // identity instance matrices; the rows carry the pose
+      mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
@@ -264,5 +277,6 @@ export class TrafficSet {
     soundTaps.cars.n = 0;
     for (const s of this.list) { s.mesh.dispose(); this.group.remove(s.mesh); }
     for (const g of this.geos) g.dispose();
+    for (const s of Object.values(this.skins)) { s.tex.dispose(); s.mat.dispose(); (s.slot.mesh.customDepthMaterial as THREE.Material).dispose(); }
   }
 }

@@ -26,7 +26,7 @@ const quietCrew = () => ({ setExtra() {}, hideExtra() {} } as unknown as CrewSet
 /**
  * Worst triangles drawn at once from the Ride camera (cars, wheels, carts, animals, bicycles, plus the visible drivers and
  * attendants at FIGURE_TRI_BUDGET_HI), far cars `lo`. Spec 4c §7 asked for 80 000; with the deck load and the near bank
- * `hi` (Look §4) the measured worst is 1821 6 704, 1840 13 712, 1900 10 832, 1925 16 496, 1935 24 560, 1959 58 160,
+ * `hi` (Look §4) the measured worst is 1821 12 140, 1840 29 774, 1900 24 448, 1925 23 168 (skinned oxen and horse, Task 10), 1935 24 560, 1959 58 160,
  * 1975 88 558, 1984 128 308 (8 `hi` cars on the deck ≈ 78 300 with their wheels and bicycles, 20 people ≈ 50 000), 1986 and
  * 2024 0. The bound is that worst + about 5 %. Task 13 re-bases it when the people get their own near / far meshes.
  */
@@ -93,6 +93,39 @@ describe('budget (spec 4c §7), measured on a real TrafficSet per era', () => {
       expect(worst, e.id).toBeLessThanOrEqual(DRAWS_BEFORE[e.id].traffic + eraModels(set) + 1);
       set.dispose();
     }
+  });
+  test('the carts eras draw fewer traffic meshes than before (Look §8: one skinned mesh per species, not a body and two leg meshes)', () => {
+    for (const id of ['1900', '1925'] as const) {
+      const env = envFor(id), set = new TrafficSet(env, new LegCache(env), quietCrew(), false), meshes = instancedOf(set);
+      const Lg = legDuration(env.spec.timings);
+      let worst = 0;
+      for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
+        set.update(poseFor(env, c), rideEye(env, c));
+        worst = Math.max(worst, meshes.filter((m) => m.visible && m.count > 0).length);
+      }
+      expect(worst, id).toBeLessThan(DRAWS_BEFORE[id].traffic);
+      set.dispose();
+    }
+  });
+  test('animals: one skinned mesh per species, a bone-texture row per animal, the coat tint in slot 0; disposed with the set', () => {
+    const env = envFor('1925'), set = new TrafficSet(env, new LegCache(env), quietCrew(), false), Lg = legDuration(env.spec.timings);
+    const names = instancedOf(set).map((m) => m.name);
+    expect(names).toContain('ox'); expect(names).toContain('horse');
+    expect(names.filter((n) => /Body|Leg/.test(n))).toEqual([]);
+    let seen = 0;
+    for (let c = 0; c < 4 * Lg; c += 1) {
+      set.update(poseFor(env, c));
+      for (const sp of ['ox', 'horse']) {
+        const m = set.group.getObjectByName(sp) as THREE.InstancedMesh;
+        expect(m.customDepthMaterial, sp).toBeDefined();
+        if (m.visible) seen += m.count;
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    const depth = (set.group.getObjectByName('ox') as THREE.InstancedMesh).customDepthMaterial!, spy = vi.fn();
+    depth.addEventListener('dispose', spy);
+    set.dispose();
+    expect(spy).toHaveBeenCalled();
   });
 });
 
