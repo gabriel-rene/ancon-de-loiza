@@ -2,47 +2,183 @@ import { describe, expect, test, vi } from 'vitest';
 import * as THREE from 'three';
 import type { CrewSet } from '../ancon/CrewSet';
 import { legDuration } from '../ancon/crossing';
+import { clampForRender, rideView, rideYaw } from '../ancon/rideCamera';
 import { tris } from '../ancon/testing';
 import { ERAS, type CarModel } from '../data/eras';
 import { FIGURE_TRI_BUDGET_HI } from '../people/geometry';
+import { isFar, LOD_BAND, LOD_NEAR } from '../shape/lod';
 import { createFigurePose, sitHipHeight, type PoseInput } from '../people/rig';
-import { buildWheel, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
+import { buildCar, buildWheel, CAR_PARTS, CAR_TRIS, GLASS_TINT, mergeCarLo, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
+import type { DockEnv } from './env';
 import { isCar } from './models';
 import { CAR_MOVING, soundTaps } from '../sound/taps';
 import { LegCache } from './schedule';
-import { envFor, poseFor } from './testing';
+import { DRAWS_BEFORE, envFor, poseFor } from './testing';
 import { DRIVER_LEGS, seatDriver, TrafficSet, trafficLooks } from './TrafficSet';
 
 // The wood material paints a canvas texture (no DOM in node); the meshes and their triangles do not depend on it.
 vi.mock('./materials', async () => {
   const T = await import('three');
   const m = new T.MeshBasicMaterial();
-  return { trafficMaterials: () => ({ paint: m, glass: m, trim: m, dark: m, wheel: m, hide: m, wood: m, bike: m }) };
+  return { trafficMaterials: () => ({ paint: m, glass: m, trim: m, dark: m, wheel: m, hide: m, wood: m, bike: m, carLo: m }) };
 });
+const quietCrew = () => ({ setExtra() {}, hideExtra() {} } as unknown as CrewSet);
+/**
+ * Worst triangles drawn at once from the Ride camera (cars, wheels, carts, animals, bicycles, plus the visible drivers and
+ * attendants at FIGURE_TRI_BUDGET_HI), far cars `lo`. Spec 4c §7 asked for 80 000; with the deck load and the near bank
+ * `hi` (Look §4) the measured worst is 1821 6 704, 1840 13 712, 1900 10 832, 1925 16 496, 1935 24 560, 1959 58 160,
+ * 1975 88 558, 1984 128 308 (8 `hi` cars on the deck ≈ 78 300 with their wheels and bicycles, 20 people ≈ 50 000), 1986 and
+ * 2024 0. The bound is that worst + about 5 %. Task 13 re-bases it when the people get their own near / far meshes.
+ */
+const TRIS_RIDE = 135_000;
+
+const eraModels = (set: TrafficSet) => set.group.children.filter((o) => o.name.endsWith(':lo')).length;
+const instancedOf = (set: TrafficSet) => set.group.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
+/** The main camera's place in the Ride view at `clock` (rideCamera: RideRig at rest, clamped for render). */
+const rideEye = (env: DockEnv, clock: number) => {
+  const pose = poseFor(env, clock), eye = new THREE.Vector3(), tgt = new THREE.Vector3();
+  rideView(pose, env.ctx.layout, rideYaw(clock, env.ctx.spec.moored, env.ctx.spec.timings), eye, tgt);
+  return clampForRender(eye, eye, env.groundAt);
+};
+const _t = new THREE.Matrix4();
+/** Car body positions drawn by the `hi` paint meshes and by the far `:lo` meshes. */
+function carsDrawn(set: TrafficSet) {
+  const hi: THREE.Vector3[] = [], lo: THREE.Vector3[] = [];
+  for (const m of instancedOf(set)) {
+    const out = m.name.endsWith(':paint') ? hi : m.name.endsWith(':lo') ? lo : null;
+    if (out && m.visible) for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, _t); out.push(new THREE.Vector3().setFromMatrixPosition(_t)); }
+  }
+  return { hi, lo };
+}
+const hiCount = (set: TrafficSet) => instancedOf(set).reduce((n, m) => n + (m.visible && !m.name.endsWith(':lo') && m.name !== 'wheelLo' && (m.name.includes(':') && !m.name.startsWith('cart:') || m.name === 'wheel' || m.name === 'wheelSpoke') ? m.count : 0), 0);
 
 describe('budget (spec 4c §7), measured on a real TrafficSet per era', () => {
-  // TODO(Task 8): back to the 80 000 of spec 4c §7. Every car is still built `hi` until the near / far switch puts the far
-  // ones in `lo` (Look §4): lofted bodies (Task 5), per-model trim and 480-triangle round wheels (Task 6). The worst era,
-  // 1984, measures 182 708 (ruling R13); the all-`hi` state never ships.
-  const TRIS_ALL_HI = 185_000;
-  test('at most 14 meshes (draw calls, shadow twins aside) and, while every car is `hi`, 185 000 triangles drawn at once, people included', () => {
+  test('at most 14 near meshes (draw calls, shadow twins aside) plus one far twin per car model and one far wheel', () => {
+    for (const e of ERAS) {
+      const env = envFor(e.id), set = new TrafficSet(env, new LegCache(env), quietCrew(), false), meshes = instancedOf(set);
+      expect(meshes.length, e.id).toBe(set.group.children.length);
+      const far = meshes.filter((m) => m.name.endsWith(':lo') || m.name === 'wheelLo').length;
+      expect(meshes.length - far, e.id).toBeLessThanOrEqual(14);
+      expect(far, e.id).toBe(eraModels(set) ? eraModels(set) + 1 : 0);
+      set.dispose();
+    }
+  });
+  test(`seen from the Ride camera, every era draws at most ${TRIS_RIDE} triangles at once, people included`, () => {
     for (const e of ERAS) {
       // Drivers and attendants go into the crew's figure batch: count the visible ones at the hi-tier figure budget.
       const shown = new Set<number>();
       const crew = { setExtra(k: number) { shown.add(k); }, hideExtra(k: number) { shown.delete(k); } } as unknown as CrewSet;
-      const env = envFor(e.id), cache = new LegCache(env), set = new TrafficSet(env, cache, crew, false);
-      const meshes = set.group.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
-      expect(meshes.length, e.id).toBe(set.group.children.length);
-      expect(meshes.length, e.id).toBeLessThanOrEqual(14);
+      const env = envFor(e.id), set = new TrafficSet(env, new LegCache(env), crew, false), meshes = instancedOf(set);
       const Lg = legDuration(env.spec.timings);
       let worst = 0;
       if (meshes.length) for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
-        set.update(poseFor(env, c));
+        set.update(poseFor(env, c), rideEye(env, c));
         worst = Math.max(worst, meshes.reduce((n, m) => n + (m.visible ? m.count * tris(m.geometry) : 0), shown.size * FIGURE_TRI_BUDGET_HI));
       }
-      expect(worst, e.id).toBeLessThanOrEqual(TRIS_ALL_HI);
+      expect(worst, e.id).toBeLessThanOrEqual(TRIS_RIDE);
       set.dispose();
     }
+  });
+  // TODO(Task 13): the far twins (one `:lo` mesh per car model and 'wheelLo') add draw calls until the people's near / far
+  // batches pay them back (Look §4); then this bound returns to DRAWS_BEFORE[era].traffic.
+  test('seen from the Ride camera, the visible traffic meshes stay within the baseline plus the far twins', () => {
+    for (const e of ERAS) {
+      const env = envFor(e.id), set = new TrafficSet(env, new LegCache(env), quietCrew(), false), meshes = instancedOf(set);
+      const Lg = legDuration(env.spec.timings);
+      let worst = 0;
+      for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
+        set.update(poseFor(env, c), rideEye(env, c));
+        worst = Math.max(worst, meshes.filter((m) => m.visible && m.count > 0).length);
+      }
+      expect(worst, e.id).toBeLessThanOrEqual(DRAWS_BEFORE[e.id].traffic + eraModels(set) + 1);
+      set.dispose();
+    }
+  });
+});
+
+test('mergeCarLo: one indexed far mesh per model, the paint white and tintable, the rest baked in, in the lo budget', () => {
+  const glass = new THREE.Color(GLASS_TINT);
+  for (const m of Object.keys(SILHOUETTES) as CarModel[]) {
+    const parts = buildCar(m, 'lo'), g = mergeCarLo(parts), col = g.getAttribute('color'), tin = g.getAttribute('tintable');
+    expect(g.index, m).not.toBeNull(); expect(g.getAttribute('normal'), m).toBeDefined();
+    expect(tris(g), m).toBe(CAR_PARTS.reduce((n, p) => n + tris(parts[p]), 0)); expect(tris(g), m).toBeLessThanOrEqual(CAR_TRIS.lo);
+    let v = 0;
+    for (const p of CAR_PARTS) for (let i = 0; i < parts[p].attributes.position.count; i++, v++) {
+      expect(tin.getX(v), `${m} ${p}`).toBe(p === 'paint' ? 1 : 0);
+      if (p === 'paint') expect([col.getX(v), col.getY(v), col.getZ(v)]).toEqual([1, 1, 1]);
+      if (p === 'glass') expect(col.getX(v)).toBeCloseTo(glass.r, 6);
+    }
+    expect(v, m).toBe(g.attributes.position.count);
+    g.dispose(); for (const p of CAR_PARTS) parts[p].dispose();
+  }
+});
+
+describe('near and far (Look §4: hi within 30 m of the camera, lo beyond, 3 m hysteresis)', () => {
+  const env = envFor('1975'), Lg = legDuration(env.spec.timings), clocks = Array.from({ length: 24 }, (_, i) => 2 * Lg + (i * 2 * Lg) / 24);
+  test('isFar: lo only past 33 m, hi again only under 30 m', () => {
+    expect([LOD_NEAR, LOD_BAND]).toEqual([30, 3]);
+    expect(isFar(33.01, false)).toBe(true); expect(isFar(33, false)).toBe(false); expect(isFar(31.5, false)).toBe(false);
+    expect(isFar(29.99, true)).toBe(false); expect(isFar(30, true)).toBe(true); expect(isFar(31.5, true)).toBe(true);
+  });
+  test('no eye: every car hi', () => {
+    const set = new TrafficSet(env, new LegCache(env), quietCrew(), false);
+    for (const c of clocks) { set.update(poseFor(env, c)); expect(carsDrawn(set).lo.length).toBe(0); }
+    set.dispose();
+  });
+  test('eye 500 m away: every car drawn once, in a `:lo` mesh with four far wheels, no hi mesh drawn', () => {
+    const set = new TrafficSet(env, new LegCache(env), quietCrew(), false), wheelLo = () => set.group.getObjectByName('wheelLo') as THREE.InstancedMesh;
+    let seen = 0;
+    for (const c of clocks) {
+      const pose = poseFor(env, c);
+      set.update(pose);
+      const visible = carsDrawn(set).hi.length;
+      set.update(pose, pose.position.clone().add(new THREE.Vector3(500, 20, 0)));
+      const { hi, lo } = carsDrawn(set);
+      expect(hi.length, `@${c}`).toBe(0); expect(hiCount(set), `@${c}`).toBe(0);
+      expect(lo.length, `@${c}`).toBe(visible);
+      expect(wheelLo().visible ? wheelLo().count : 0, `@${c}`).toBe(4 * visible);
+      seen = Math.max(seen, visible);
+    }
+    expect(seen).toBeGreaterThan(0);
+    set.dispose();
+  });
+  test('eye on the deck (Ride view): the deck cars are hi, nothing within 30 m is lo, nothing past 33 m is hi', () => {
+    const set = new TrafficSet(env, new LegCache(env), quietCrew(), false);
+    let deck = 0;
+    for (const c of clocks) {
+      const eye = rideEye(env, c), pose = poseFor(env, c);
+      set.update(pose, eye);
+      const { hi, lo } = carsDrawn(set);
+      for (const p of hi) expect(p.distanceTo(eye), `@${c}`).toBeLessThanOrEqual(LOD_NEAR + LOD_BAND);
+      for (const p of lo) expect(p.distanceTo(eye), `@${c}`).toBeGreaterThanOrEqual(LOD_NEAR);
+      deck += hi.filter((p) => p.distanceTo(pose.position) < env.layout.reach).length;
+      expect(lo.filter((p) => p.distanceTo(pose.position) < env.layout.reach).length, `@${c} deck car drawn lo`).toBe(0);
+    }
+    expect(deck).toBeGreaterThan(0);
+    set.dispose();
+  });
+  test('at 31.5 m a car keeps the state it had, coming from near or from far', () => {
+    const set = new TrafficSet(env, new LegCache(env), quietCrew(), false), c = clocks[6], pose = poseFor(env, c);
+    set.update(pose);
+    const car = carsDrawn(set).hi[0], up = (h: number) => car.clone().add(new THREE.Vector3(0, h, 0));
+    const isLo = () => carsDrawn(set).lo.some((p) => p.distanceTo(car) < 1e-4);
+    set.update(pose, up(20)); expect(isLo()).toBe(false);
+    set.update(pose, up(31.5)); expect(isLo(), 'from near').toBe(false);
+    set.update(pose, up(50)); expect(isLo()).toBe(true);
+    set.update(pose, up(31.5)); expect(isLo(), 'from far').toBe(true);
+    set.update(pose, up(29.9)); expect(isLo()).toBe(false);
+    set.dispose();
+  });
+  test('after a seek (the clock jumps a whole leg) one update leaves every car as a fresh set draws it', () => {
+    const a = new TrafficSet(env, new LegCache(env), quietCrew(), false), key = (v: THREE.Vector3) => v.toArray().map((x) => x.toFixed(3)).join();
+    for (const c of clocks) {
+      for (let t = c - Lg - 3; t <= c - Lg; t += 0.5) a.update(poseFor(env, t), rideEye(env, t));   // playing, a leg earlier
+      const b = new TrafficSet(env, new LegCache(env), quietCrew(), false), eye = rideEye(env, c);
+      a.update(poseFor(env, c), eye); b.update(poseFor(env, c), eye);
+      expect(carsDrawn(a).lo.map(key).sort(), `@${c}`).toEqual(carsDrawn(b).lo.map(key).sort());
+      b.dispose();
+    }
+    a.dispose();
   });
 });
 

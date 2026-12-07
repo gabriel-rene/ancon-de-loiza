@@ -6,7 +6,8 @@ import { CAR_CAP, CAR_MOVING, soundTaps } from '../sound/taps';
 import { dressFigure, type FigureLook } from '../people/palettes';
 import { createFigurePose, poseFigure, segmentMatrix, sitHipHeight, type Body, type FigurePose, type PoseInput, type V3 } from '../people/rig';
 import { buildAnimalBody, buildBicycle, buildCart, buildCartWheel, buildLegSegment, legMatrices, OXEN_Z, oxenCentreX } from './animals';
-import { buildCar, buildWheel, CAR_PARTS, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, wheelMatrix, type CarPart } from './carKit';
+import { isFar } from '../shape/lod';
+import { buildCar, buildWheel, CAR_PARTS, mergeCarLo, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, wheelMatrix, type CarPart } from './carKit';
 import type { DockEnv } from './env';
 import { trafficMaterials, type TrafficMaterialId } from './materials';
 import { WALL_BLACK, WALL_WHITE, WHITE_WALL } from './wheels';
@@ -19,8 +20,9 @@ import type { LegCache } from './schedule';
  * hoof band (buildLegSegment(true)), so the knee stays clean. Worst era (1925: Model T, ox cart, horse) is 13 draw calls.
  * Wheels: 'wheel' (disc) under the modern cars, 'wheelSpoke' under the Model T and A: one spoked mesh per era, wire if the
  * era has a Model A, else wood (L).
+ * Far cars (Look §4, ruling P4): one merged `${model}:lo` mesh per model and 'wheelLo' (disc, the era's rim colour) under them.
  */
-export type MeshKey = `${CarModel}:${CarPart}` | 'wheel' | 'wheelSpoke' | 'oxBody' | 'oxLegUpper' | 'oxLegLower' | 'horseBody' | 'horseLegUpper' | 'horseLegLower'
+export type MeshKey = `${CarModel}:${CarPart}` | `${CarModel}:lo` | 'wheel' | 'wheelSpoke' | 'wheelLo' | 'oxBody' | 'oxLegUpper' | 'oxLegLower' | 'horseBody' | 'horseLegUpper' | 'horseLegLower'
   | 'cart:oxCart' | 'cart:caneCart' | 'cartWheel' | 'bicycle';
 
 const modelsOf = (rules: readonly LegRule[]) => {
@@ -41,6 +43,10 @@ const GAIT_FULL = 0.4;
 /** Per car model, its part mesh keys in CAR_PARTS order (no string building per frame). */
 const CAR_KEYS = {} as Record<CarModel, MeshKey[]>;
 for (const m of ['modelT', 'modelA', 'sedan50', 'publico', 'sedan70', 'wagon70', 'tvVan', 'sedan80', 'compact80', 'suv20', 'hatch20'] as const) CAR_KEYS[m] = CAR_PARTS.map((p) => `${m}:${p}` as MeshKey);
+const LO_KEY = {} as Record<CarModel, MeshKey>;
+for (const m of Object.keys(CAR_KEYS) as CarModel[]) LO_KEY[m] = `${m}:lo`;
+/** A clock step longer than this (s) is a seek, not play (the fastest play is 8× at the 0.1 s frame cap): near / far restarts. */
+const SEEK_S = 1;
 const CART_KEY = { oxCart: 'cart:oxCart', caneCart: 'cart:caneCart' } as const;
 const WHEEL_KEY = {} as Record<CarModel, MeshKey>;
 for (const m of Object.keys(CAR_KEYS) as CarModel[]) WHEEL_KEY[m] = SILHOUETTES[m].vintage ? 'wheelSpoke' : 'wheel';
@@ -97,6 +103,11 @@ export class TrafficSet {
   private readonly inputs: PoseInput[];
   private readonly perLeg: number;
   private readonly geos: THREE.BufferGeometry[] = [];
+  /** Per mover slot (leg mod 3 × perLeg + mover): 1 while the car is drawn far (isFar). Made once. */
+  private readonly far: Uint8Array;
+  /** The leg each of the three slot blocks last held (a new leg starts near / far afresh). */
+  private readonly legOf = new Int32Array(3).fill(-0x7fffffff);
+  private lastClock = NaN;
 
   constructor(private readonly env: DockEnv, private readonly cache: LegCache, private readonly crew: CrewSet, castShadow: boolean) {
     const rules = env.era.ancon.load.value, kinds = modelsOf(rules);
@@ -115,10 +126,15 @@ export class TrafficSet {
       const g = buildCar(k, 'hi'), cap = 3 * maxOf(k);
       wheelCap[WHEEL_KEY[k] as keyof typeof wheelCap] += cap;
       for (const p of CAR_PARTS) add(`${k}:${p}`, g[p], p, cap);
+      const lo = buildCar(k, 'lo');
+      add(LO_KEY[k as CarModel], mergeCarLo(lo), 'carLo', cap);
+      for (const p of CAR_PARTS) lo[p].dispose();
     }
-    // No cars of a kind: no wheel geometry to build or leak.
+    // No cars of a kind: no wheel geometry to build or leak. The eras do not mix vintage and modern cars.
+    const spokes = kinds.has('modelA') ? 'wire' : 'wood';
     if (wheelCap.wheel) add('wheel', buildWheel('hi'), 'wheel', 4 * wheelCap.wheel);
-    if (wheelCap.wheelSpoke) add('wheelSpoke', buildWheel('hi', kinds.has('modelA') ? 'wire' : 'wood'), 'wheel', 4 * wheelCap.wheelSpoke);
+    if (wheelCap.wheelSpoke) add('wheelSpoke', buildWheel('hi', spokes), 'wheel', 4 * wheelCap.wheelSpoke);
+    if (wheelCap.wheel + wheelCap.wheelSpoke) add('wheelLo', buildWheel('lo', wheelCap.wheelSpoke ? spokes : 'disc'), 'wheel', 4 * (wheelCap.wheel + wheelCap.wheelSpoke));
     const carts = (kinds.has('oxCart') ? 3 : 0) + (kinds.has('caneCart') ? 3 : 0);
     if (carts) {
       add('oxBody', buildAnimalBody('ox'), 'hide', 2 * carts);
@@ -134,6 +150,7 @@ export class TrafficSet {
     if (kinds.has('bicycle')) add('bicycle', buildBicycle(), 'bike', 3 * maxOf('bicycle'));
     const looks = trafficLooks(env);
     this.frames = Array.from({ length: 3 * Math.max(1, this.perLeg) }, createMoverFrame);
+    this.far = new Uint8Array(this.frames.length);
     this.bodies = looks.map((l) => ({ height: l.height, build: l.build, dress: l.dress }));
     this.poses = looks.map(createFigurePose);
     this.inputs = looks.map((): PoseInput => ({ kind: 'stand', phase: 0, t: 0, seed: 0 }));
@@ -151,13 +168,20 @@ export class TrafficSet {
     for (let i = 0; i < 4; i++) { this.put(upper, _legs[i], tint); this.put(lower, _legs[i + 4], tint); }
   }
 
-  update(pose: VesselPose) {
+  /**
+   * Writes legs n − 1, n, n + 1 at `pose`. With `eye` (the main camera's world position) a car farther than LOD_NEAR is
+   * drawn in its far mesh (isFar, with hysteresis per mover); without it every car is drawn near.
+   */
+  update(pose: VesselPose, eye?: THREE.Vector3) {
     for (let i = 0; i < this.list.length; i++) this.list[i].used = 0;
     const tc = soundTaps.cars; tc.n = 0;
-    const n = pose.state.legIndex, clock = pose.clock;
+    const n = pose.state.legIndex, clock = pose.clock, far = this.far;
+    if (!eye || !(Math.abs(clock - this.lastClock) <= SEEK_S)) far.fill(0);   // no eye, a seek or the first frame
+    this.lastClock = clock;
     let fi = 0;
     for (let dl = -1; dl <= 1; dl++) {
-      const leg = n + dl, movers = this.cache.get(leg).movers, slot0 = (((leg % 3) + 3) % 3) * this.perLeg;
+      const leg = n + dl, movers = this.cache.get(leg).movers, block = ((leg % 3) + 3) % 3, slot0 = block * this.perLeg;
+      if (this.legOf[block] !== leg) { far.fill(0, slot0, slot0 + this.perLeg); this.legOf[block] = leg; }
       let person = 0;
       for (let j = 0; j < movers.length; j++) {
         const s = movers[j], fr = moverFrame(s, this.env, clock, pose, this.frames[fi++]), m = s.m, d = m.dims;
@@ -172,10 +196,17 @@ export class TrafficSet {
           if (fr.speed > CAR_MOVING && tc.n < CAR_CAP) {
             const k = tc.n++; tc.pos[k * 3] = fr.front.x; tc.pos[k * 3 + 1] = fr.front.y; tc.pos[k * 3 + 2] = fr.front.z; tc.speed[k] = fr.speed;
           }
-          const keys = CAR_KEYS[m.kind];
-          for (let i = 0; i < keys.length; i++) this.put(keys[i], fr.matrix, i === 0 ? m.paint : undefined);   // CAR_PARTS[0] is 'paint'
           const wall = WHITE_WALL.has(m.kind) ? WALL_WHITE : WALL_BLACK;   // the sidewall band's tint (applyTintMask)
-          const wk = WHEEL_KEY[m.kind];
+          let wk = WHEEL_KEY[m.kind];
+          if (eye) {
+            const e = fr.matrix.elements, f = slot0 + j;
+            far[f] = isFar(Math.hypot(e[12] - eye.x, e[13] - eye.y, e[14] - eye.z), far[f] === 1) ? 1 : 0;
+          }
+          if (far[slot0 + j]) { this.put(LO_KEY[m.kind], fr.matrix, m.paint); wk = 'wheelLo'; }
+          else {
+            const keys = CAR_KEYS[m.kind];
+            for (let i = 0; i < keys.length; i++) this.put(keys[i], fr.matrix, i === 0 ? m.paint : undefined);   // CAR_PARTS[0] is 'paint'
+          }
           for (let w = 0; w < 4; w++) this.put(wk, wheelMatrix(d, w, fr.dist, fr.matrix, _p), wall);
         } else if (m.kind === 'oxCart' || m.kind === 'caneCart') {
           this.put(CART_KEY[m.kind], fr.matrix);

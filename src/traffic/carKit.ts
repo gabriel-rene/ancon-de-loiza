@@ -164,6 +164,33 @@ export function buildCar(model: CarModel, detail: Detail): Record<CarPart, THREE
   return s.vintage ? buildVintage(model as 'modelT' | 'modelA', detail) : modern(model, detail);
 }
 
+/** The glass material's colour (materials.ts); a far car's merged mesh bakes it into its panes. */
+export const GLASS_TINT = 0x1a2226;
+/**
+ * A far car in one mesh (ruling P4: one draw call per model): the four parts of a `lo` car merged, indexed, with position,
+ * normal, `color` (glass, trim and dark baked in; the paint white) and `tintable` (1 on the paint only), for the 'carLo'
+ * material (applyTintMask: the instance colour is the paint). The parts are not disposed.
+ */
+export function mergeCarLo(parts: Record<CarPart, THREE.BufferGeometry>): THREE.BufferGeometry {
+  const glass = new THREE.Color(GLASS_TINT), list = CAR_PARTS.map((p) => {
+    const src = parts[p], n = src.attributes.position.count, g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.attributes.position.clone());
+    if (src.attributes.normal) g.setAttribute('normal', src.attributes.normal.clone());
+    const col = new Float32Array(n * 3), srcCol = src.attributes.color;
+    for (let i = 0; i < n; i++) {
+      if (p === 'paint') col.fill(1, i * 3, i * 3 + 3);
+      else if (p === 'glass' || !srcCol) { col[i * 3] = glass.r; col[i * 3 + 1] = glass.g; col[i * 3 + 2] = glass.b; }
+      else { col[i * 3] = srcCol.getX(i); col[i * 3 + 1] = srcCol.getY(i); col[i * 3 + 2] = srcCol.getZ(i); }
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('tintable', new THREE.BufferAttribute(new Float32Array(n).fill(p === 'paint' ? 1 : 0), 1));
+    g.setIndex(src.index ? Array.from(src.index.array) : Array.from({ length: n }, (_, i) => i));
+    if (!src.attributes.normal) g.computeVertexNormals();
+    return g;
+  });
+  return join(list);
+}
+
 /** The four wheel positions (front/rear × right/left): model-local x and z signs. */
 const WHEEL_SIGNS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 const _wm = new THREE.Matrix4(), _ws = new THREE.Matrix4();

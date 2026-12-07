@@ -102,7 +102,7 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
     }
     const cam = state.camera as THREE.PerspectiveCamera;
     ropes.update(pose, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / state.size.height);
-    traffic.update(pose);   // writes the load's people into the crew batch, which crew.update commits
+    traffic.update(pose, cam.position);   // near / far from the main camera (last frame's place); writes the load's people into the crew batch, which crew.update commits
     crew.update(pose, ctx, loadAt);
     if (memory) {   // no wake behind a memory; one fade value for every memory material
       memLook.current?.setFade(memoryFade(pose.state, spec.timings, useStore.getState().camera === 'ride', reduced.current));
