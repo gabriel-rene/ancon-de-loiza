@@ -50,17 +50,35 @@ export const TAIL_R = 0.9, TAIL_LEN = 0.06, TAIL_Z = 0.86;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const _rx = new THREE.Vector3(), _ry = new THREE.Vector3(), _rz = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _e = new THREE.Euler();
 const _qPelvis = new THREE.Quaternion(), _qChest = new THREE.Quaternion(), _qHead = new THREE.Quaternion(), _qFoot = new THREE.Quaternion();
 /** A matrix with all 16 elements 0 — hides an instance / a part (makeScale(0,0,0) would keep element 15 = 1). Frozen. */
 export const ZERO_MATRIX = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 Object.freeze(ZERO_MATRIX.elements);
 
-/** Matrix taking a unit segment geometry (y 0 → −1, radius 1) onto from → to with radii rx, rz. */
-export function segmentMatrix(from: V3, to: V3, rx: number, rz: number, out: THREE.Matrix4): THREE.Matrix4 {
+/**
+ * Matrix taking a unit segment geometry (y 0 → −1, radius 1) onto from → to with radii rx, rz. With `ref`, the segment's local X axis is
+ * `ref` made perpendicular to the segment (so two segments of one limb given the same ref share one roll about the limb's axis);
+ * without it, or when `ref` is parallel to the segment, the roll is whatever `setFromUnitVectors(DOWN, d)` gives. No allocation.
+ */
+export function segmentMatrix(from: V3, to: V3, rx: number, rz: number, out: THREE.Matrix4, ref?: V3): THREE.Matrix4 {
   _d.set(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
   const len = _d.length();
   if (len < 1e-9) _q.identity(); else _q.setFromUnitVectors(DOWN, _d.multiplyScalar(1 / len));
+  if (ref && len >= 1e-9) {
+    // X = ref − (ref·d) d, normalised; Y = −d (the segment runs along local −Y); Z = X × Y.
+    const k = ref[0] * _d.x + ref[1] * _d.y + ref[2] * _d.z;
+    _rx.set(ref[0] - k * _d.x, ref[1] - k * _d.y, ref[2] - k * _d.z);
+    const xl = _rx.length();
+    if (xl > 1e-6) {
+      _rx.multiplyScalar(1 / xl);
+      _ry.copy(_d).negate();
+      _rz.crossVectors(_rx, _ry);
+      const h = Math.max(len, 1e-6);
+      return out.makeBasis(_rx.multiplyScalar(rx), _ry.multiplyScalar(h), _rz.multiplyScalar(rz)).setPosition(from[0], from[1], from[2]);
+    }
+  }
   return out.compose(_p.set(from[0], from[1], from[2]), _q, _s.set(rx, Math.max(len, 1e-6), rz));
 }
 
@@ -95,6 +113,23 @@ const LEG = new Float64Array(18);
 export const skirtZ = (t: number) => (0.55 + 0.45 * t) * (0.62 + 0.38 * t) * 0.96;
 /** …and its x-radius profile. */
 export const skirtX = (t: number) => (0.55 + 0.45 * t) * 0.96;
+
+/** Share of the fallback axis in a limb's roll reference: enough that it never vanishes, too little to tilt it measurably off the bend-plane normal. */
+const REF_FALLBACK = 1e-4;
+const _ref: V3 = [0, 0, 0], _fb: V3 = [0, 0, 0], FIGURE_X: V3 = [1, 0, 0];
+/**
+ * The one roll reference of a two-segment limb (and its hand): the normal of the bend plane (mid − root) × (end − mid), scaled to the sine of the
+ * bend and turned to the side of `fb`, so it is continuous as the limb passes through straight; plus a small share of `fb` (unit), which
+ * alone defines the roll while the limb is straight. Both segments see the same vector and it lies in neither of them, so their X axes agree.
+ */
+function limbRef(root: V3, mid: V3, end: V3, l1: number, l2: number, fb: V3, out: V3): V3 {
+  const ax = mid[0] - root[0], ay = mid[1] - root[1], az = mid[2] - root[2], bx = end[0] - mid[0], by = end[1] - mid[1], bz = end[2] - mid[2];
+  const k = 1 / (l1 * l2);
+  const nx = (ay * bz - az * by) * k, ny = (az * bx - ax * bz) * k, nz = (ax * by - ay * bx) * k;
+  const sg = nx * fb[0] + ny * fb[1] + nz * fb[2] < 0 ? -1 : 1;
+  out[0] = sg * nx + REF_FALLBACK * fb[0]; out[1] = sg * ny + REF_FALLBACK * fb[1]; out[2] = sg * nz + REF_FALLBACK * fb[2];
+  return out;
+}
 
 function put(out: FigurePose, n: PartName, m: THREE.Matrix4) { m.toArray(out.parts, PART_INDEX[n] * 16); }
 /** Vertical extent of a leg (thigh swing sw, knee bend k). */
@@ -200,8 +235,9 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     reachZ = Math.max(reachZ, Math.abs(ankle[2]), Math.abs(knee[2]));
     for (let j = 0; j < 3; j++) { LEG[i * 9 + j] = hip[j]; LEG[i * 9 + 3 + j] = knee[j]; LEG[i * 9 + 6 + j] = ankle[j]; }
     thighZ = Math.max(thighZ, TAIL_LEN * H * Math.tan(Math.abs(sw)) + P.rThigh / Math.cos(sw));
-    put(out, L ? 'thighL' : 'thighR', body.dress ? ZERO_MATRIX : segmentMatrix(hip, knee, P.rThigh, P.rThigh * 0.95, _m));
-    put(out, L ? 'shinL' : 'shinR', segmentMatrix(knee, ankle, P.rShin, P.rShin, _m));
+    limbRef(hip, knee, ankle, P.thigh, P.shin, FIGURE_X, _ref);
+    put(out, L ? 'thighL' : 'thighR', body.dress ? ZERO_MATRIX : segmentMatrix(hip, knee, P.rThigh, P.rThigh * 0.95, _m, _ref));
+    put(out, L ? 'shinL' : 'shinR', segmentMatrix(knee, ankle, P.rShin, P.rShin, _m, _ref));
     // Foot pitch: follows the shin in swing, clamped so neither heel nor toe goes below the ground.
     const lift = Math.max(0, ankle[1] - P.footH), a = sw - k;
     const toeDown = Math.asin(Math.min(1, lift / (FOOT_TOE_Z * P.footLen))), heelDown = Math.asin(Math.min(1, lift / (-FOOT_HEEL_Z * P.footLen)));
@@ -253,7 +289,8 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     _v.set(s * P.shoulderHalf * 0.9, P.torso - 0.035 * H, 0).applyQuaternion(_qChest);
     sh[0] = sway + _v.x; sh[1] = hipH + _v.y + up; sh[2] = _v.z;
     const target = L ? input.handL : input.handR, hand = L ? out.handL : out.handR;
-    if (target) { hint[0] = s * 0.4; hint[1] = -1; hint[2] = -0.5; solveTwoBone(sh, target, P.upperArm, P.foreArm, hint, el, hand); }
+    hint[0] = s * 0.4; hint[1] = -1; hint[2] = -0.5;
+    if (target) { solveTwoBone(sh, target, P.upperArm, P.foreArm, hint, el, hand); }
     else {
       const a = L ? armSwing : -armSwing, b = a + elbow;
       el[0] = sh[0] + s * P.upperArm * 0.1; el[1] = sh[1] - P.upperArm * Math.cos(a); el[2] = sh[2] + P.upperArm * Math.sin(a);
@@ -261,9 +298,56 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     }
     const f = (P.foreArm - P.grip) / P.foreArm, g = P.handLen / P.foreArm;
     for (let j = 0; j < 3; j++) { const d = hand[j] - el[j]; wrist[j] = el[j] + d * f; tip[j] = wrist[j] + d * g; }
-    put(out, L ? 'upperArmL' : 'upperArmR', segmentMatrix(sh, el, P.rUpperArm, P.rUpperArm, _m));
-    put(out, L ? 'foreArmL' : 'foreArmR', segmentMatrix(el, wrist, P.rForeArm, P.rForeArm, _m));
-    put(out, L ? 'handL' : 'handR', segmentMatrix(wrist, tip, P.handT, P.handW, _m));
+    // Roll fallback: (end − root) × hint — the bend-plane normal for an IK arm, and +X (palms toward the body) for a hanging one.
+    const rx = hand[0] - sh[0], ry = hand[1] - sh[1], rz = hand[2] - sh[2];
+    _fb[0] = ry * hint[2] - rz * hint[1]; _fb[1] = rz * hint[0] - rx * hint[2]; _fb[2] = rx * hint[1] - ry * hint[0];
+    const fl = Math.hypot(_fb[0], _fb[1], _fb[2]);
+    if (fl > 1e-9) { _fb[0] /= fl; _fb[1] /= fl; _fb[2] /= fl; } else { _fb[0] = 1; _fb[1] = 0; _fb[2] = 0; }
+    limbRef(sh, el, hand, P.upperArm, P.foreArm, _fb, _ref);
+    put(out, L ? 'upperArmL' : 'upperArmR', segmentMatrix(sh, el, P.rUpperArm, P.rUpperArm, _m, _ref));
+    put(out, L ? 'foreArmL' : 'foreArmR', segmentMatrix(el, wrist, P.rForeArm, P.rForeArm, _m, _ref));
+    put(out, L ? 'handL' : 'handR', segmentMatrix(wrist, tip, P.handT, P.handW, _m, _ref));
   }
+  return out;
+}
+
+const REST_BODY: Body = { height: 1, build: 1, dress: false };
+const _hipsR: V3 = [0, 0, 0], _kneeR: V3 = [0, 0, 0], _ankleR: V3 = [0, 0, 0], _shR: V3 = [0, 0, 0], _elR: V3 = [0, 0, 0], _wristR: V3 = [0, 0, 0], _tipR: V3 = [0, 0, 0];
+/**
+ * The canonical body (height 1, build 1) standing straight, arms hanging, feet together at hip width: the one pose the body mesh is modelled on.
+ * Every optional piece is present at once (skirt, shirt tail and both thighs — no ZERO_MATRIX part). Limb rolls are figure +X, as in `poseFigure`.
+ * `handL`, `handR` and `headTop` are set too. No allocation.
+ */
+export function restFigure(out: FigurePose): FigurePose {
+  const P = proportions(REST_BODY, _P), H = P.H, hipH = P.thigh + P.shin + P.footH;
+  for (let i = 0; i < 2; i++) {
+    const s = SIDES[i], L = i === 0;
+    // legs: straight down from the hips
+    _hipsR[0] = s * P.hipHalf; _hipsR[1] = hipH; _hipsR[2] = 0;
+    _kneeR[0] = _ankleR[0] = _hipsR[0]; _kneeR[1] = hipH - P.thigh; _ankleR[1] = P.footH; _kneeR[2] = _ankleR[2] = 0;
+    put(out, L ? 'thighL' : 'thighR', segmentMatrix(_hipsR, _kneeR, P.rThigh, P.rThigh * 0.95, _m, FIGURE_X));
+    put(out, L ? 'shinL' : 'shinR', segmentMatrix(_kneeR, _ankleR, P.rShin, P.rShin, _m, FIGURE_X));
+    put(out, L ? 'footL' : 'footR', _m.compose(_p.set(_ankleR[0], _ankleR[1], 0), _q.identity(), _s.set(P.footW, P.footH, P.footLen)));
+    // arms: straight down from the shoulders; the hand is the forearm's end (grip point), the wrist `grip` short of it
+    _shR[0] = s * P.shoulderHalf * 0.9; _shR[1] = hipH + P.torso - 0.035 * H; _shR[2] = 0;
+    _elR[0] = _shR[0]; _elR[1] = _shR[1] - P.upperArm; _elR[2] = 0;
+    const hand = L ? out.handL : out.handR;
+    hand[0] = _elR[0]; hand[1] = _elR[1] - P.foreArm; hand[2] = 0;
+    const f = (P.foreArm - P.grip) / P.foreArm, g = P.handLen / P.foreArm;
+    for (let j = 0; j < 3; j++) { const d = hand[j] - _elR[j]; _wristR[j] = _elR[j] + d * f; _tipR[j] = _wristR[j] + d * g; }
+    put(out, L ? 'upperArmL' : 'upperArmR', segmentMatrix(_shR, _elR, P.rUpperArm, P.rUpperArm, _m, FIGURE_X));
+    put(out, L ? 'foreArmL' : 'foreArmR', segmentMatrix(_elR, _wristR, P.rForeArm, P.rForeArm, _m, FIGURE_X));
+    put(out, L ? 'handL' : 'handR', segmentMatrix(_wristR, _tipR, P.handT, P.handW, _m, FIGURE_X));
+  }
+  _q.identity();
+  put(out, 'hips', _m.compose(_p.set(0, hipH, 0), _q, _s.set(P.hipHalf * 1.6, 0.1 * H, P.hipHalf * 1.6)));
+  const r = TAIL_R * P.shoulderHalf;
+  put(out, 'tail', _m.compose(_p.set(0, hipH + 0.012 * H, 0), _q, _s.set(r, (TAIL_LEN + 0.012) * H, r)));
+  put(out, 'torso', _m.compose(_p.set(0, hipH, 0), _q, _s.set(P.shoulderHalf, P.torso, P.shoulderHalf)));
+  const R = P.hipHalf * 2.4;
+  put(out, 'skirt', _m.compose(_p.set(0, hipH + 0.02 * H, 0), _q, _s.set(R, hipH - 0.07 * H, R)));
+  const hy = hipH + P.torso + P.neck + 1.1 * P.headR;
+  put(out, 'head', _m.compose(_p.set(0, hy, 0), _q, _s.set(P.headR, P.headR, P.headR)));
+  out.headTop = hy + P.headR * 1.15;
   return out;
 }

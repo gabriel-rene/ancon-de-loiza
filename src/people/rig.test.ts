@@ -1,7 +1,7 @@
 // src/people/rig.test.ts
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { createFigurePose, FOOT_HEEL_Z, FOOT_TOE_Z, PART_INDEX, PARTS, poseFigure, proportions, sitHipHeight, skirtX, skirtZ, solveTwoBone, ZERO_MATRIX, type FigurePose, type PartName, type PoseKind, type V3 } from './rig';
+import { createFigurePose, FOOT_HEEL_Z, FOOT_TOE_Z, PART_INDEX, PARTS, poseFigure, proportions, restFigure, segmentMatrix, sitHipHeight, skirtX, skirtZ, solveTwoBone, ZERO_MATRIX, type FigurePose, type PartName, type PoseInput, type PoseKind, type V3 } from './rig';
 
 const body = { height: 1.7, build: 1, dress: false };
 const KINDS: PoseKind[] = ['stand', 'walk', 'haul', 'pole', 'sit'];
@@ -137,5 +137,134 @@ describe('poseFigure', () => {
     expect(out.parts[PART_INDEX.footL * 16 + 14]).toBeGreaterThan(out.parts[PART_INDEX.shinL * 16 + 14]);   // foot ahead of the knee
     expect(out.parts[PART_INDEX.hips * 16 + 13]).toBeCloseTo(sitHipHeight(body, legFwd), 2);
     expect(sitHipHeight(body, legFwd)).toBeLessThan(sitHipHeight(body) - 0.1);
+  });
+});
+
+// ---- Task 11: what the roll change must not touch ------------------------------------------------------------
+import { createHash } from 'node:crypto';
+
+const LIMBS = ['upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR', 'thighL', 'shinL', 'thighR', 'shinR'] as const;
+const PHASES = Array.from({ length: 21 }, (_, i) => i * 0.05);
+/** Pose input of one phase; with `targets` both hands are given a (not always reachable) target ahead of the chest. */
+const inputAt = (kind: PoseKind, ph: number, targets: boolean): PoseInput => ({
+  kind, phase: ph, t: ph * 7, seed: 3,
+  ...(targets ? { handL: [0.15, 1.05 + 0.15 * Math.sin(6 * ph), 0.45] as V3, handR: [-0.12, 1.1 + 0.1 * Math.cos(5 * ph), 0.5] as V3 } : {}),
+});
+/** Hashes of one pose-kind × dress × targets cell over the phases: (geometry) the origin and the far end of every limb part, so segment
+ *  lengths and joint positions, rounded to 1e-9 m (a roll turns a part about its own axis, which moves neither end by more than float noise);
+ *  (exact) handL, handR and headTop, written by the rig directly. */
+function cellHashes(kind: PoseKind, dress: boolean, targets: boolean) {
+  const g = createHash('sha1'), e = createHash('sha1'), r = (v: number) => (Math.round(v * 1e9) + 0).toString();
+  for (const ph of PHASES) {
+    const p = poseFigure({ height: 1.7, build: 1, dress }, inputAt(kind, ph, targets), createFigurePose());
+    for (const n of LIMBS) {
+      const o = at(p, n, 0, 0, 0), f = at(p, n, 0, -1, 0);
+      g.update([o.x, o.y, o.z, f.x, f.y, f.z, o.distanceTo(f)].map(r).join(',') + ';');
+    }
+    e.update([...p.handL, ...p.handR, p.headTop].join(',') + ';');
+  }
+  return { geometry: g.digest('hex').slice(0, 16), exact: e.digest('hex').slice(0, 16) };
+}
+/** Taken from the code at 0ac2c82, before the roll change. */
+const BEFORE: Record<string, { geometry: string; exact: string }> = {
+  'stand/trousers/free': { geometry: '615978ef41d14524', exact: '4e800fdc280b9a72' },
+  'stand/trousers/hands': { geometry: '757648021dd54306', exact: '4fcdaa2fe50eadbb' },
+  'stand/dress/free': { geometry: '5a5e8524ebdd7b76', exact: '4e800fdc280b9a72' },
+  'stand/dress/hands': { geometry: '8515e70ba254a905', exact: '4fcdaa2fe50eadbb' },
+  'walk/trousers/free': { geometry: '0779f0c73ab036b9', exact: '4f656c9a19e24958' },
+  'walk/trousers/hands': { geometry: '2fb00cc9ed180243', exact: '2ee8a40c593bb412' },
+  'walk/dress/free': { geometry: 'd7450b9b91b574ce', exact: '6c811a9f4deafbe2' },
+  'walk/dress/hands': { geometry: '75f6630e46db8d83', exact: '4fbaa321d9d16b3f' },
+  'haul/trousers/free': { geometry: '81aa0cac92587ff1', exact: '45b265b5aaab0c09' },
+  'haul/trousers/hands': { geometry: '61862ab3d2068b37', exact: 'b88a254d146da57a' },
+  'haul/dress/free': { geometry: '0c5d3c9bc3338030', exact: 'aefb44fc6e7a78dc' },
+  'haul/dress/hands': { geometry: 'cdf66be5382a0c36', exact: '11c1496a90ecbd55' },
+  'pole/trousers/free': { geometry: 'e3ffa57da86de98a', exact: '351580aad8790be2' },
+  'pole/trousers/hands': { geometry: '92dc28c2d06184f8', exact: 'b2ddad51f26b31a7' },
+  'pole/dress/free': { geometry: '790309a3331ac954', exact: '351580aad8790be2' },
+  'pole/dress/hands': { geometry: '15ddef5a996b3b97', exact: 'b2ddad51f26b31a7' },
+  'sit/trousers/free': { geometry: '718b9c5a1fa206c8', exact: '0466772c32ba2253' },
+  'sit/trousers/hands': { geometry: '9ef0a2b2f6d6a758', exact: 'ee8fa5e95c5f1a55' },
+  'sit/dress/free': { geometry: '3b3a0c2505372a9c', exact: '0466772c32ba2253' },
+  'sit/dress/hands': { geometry: '4a6003679d4fe49e', exact: 'ee8fa5e95c5f1a55' },
+};
+
+describe('roll change: what it must not touch', () => {
+  for (const kind of KINDS) for (const dress of [false, true]) for (const targets of [false, true]) {
+    const key = `${kind}/${dress ? 'dress' : 'trousers'}/${targets ? 'hands' : 'free'}`;
+    test(`${key}: segment lengths, joint positions, hands and head top are what they were`, () => {
+      expect(cellHashes(kind, dress, targets)).toEqual(BEFORE[key]);
+    });
+  }
+});
+
+describe('one roll per limb', () => {
+  const xAxis = (p: FigurePose, n: PartName) => new THREE.Vector3().setFromMatrixColumn(mat(p, n), 0).normalize();
+  const PAIRS: [PartName, PartName, PartName?][] = [['upperArmL', 'foreArmL', 'handL'], ['upperArmR', 'foreArmR', 'handR'], ['thighL', 'shinL'], ['thighR', 'shinR']];
+  const STEP = 0.01;
+  for (const kind of KINDS) for (const dress of [false, true]) for (const targets of [false, true]) {
+    test(`${kind} ${dress ? 'dress' : 'trousers'} ${targets ? 'with hand targets' : 'free arms'}: one X axis per limb, no sudden turns`, () => {
+      const bodyD = { height: 1.7, build: 1, dress };
+      let prev: Map<PartName, THREE.Vector3> | null = null;
+      for (let i = 0; i <= 100; i++) {
+        const ph = i * STEP, p = poseFigure(bodyD, inputAt(kind, ph, targets), createFigurePose()), cur = new Map<PartName, THREE.Vector3>();
+        for (const parts of PAIRS) {
+          if (dress && parts[0].startsWith('thigh')) continue;   // hidden under the skirt
+          const a = xAxis(p, parts[0]);
+          for (const n of parts.slice(1) as PartName[]) expect(a.dot(xAxis(p, n)), `${kind} ${ph} ${parts[0]}/${n}`).toBeGreaterThanOrEqual(0.999999);
+          for (const n of parts as PartName[]) {
+            const x = xAxis(p, n); cur.set(n, x);
+            if (prev) expect(x.dot(prev.get(n)!), `${kind} ${ph} ${n} turn`).toBeGreaterThanOrEqual(0.978);   // < 12° per step
+          }
+        }
+        prev = cur;
+      }
+    });
+  }
+  test('hanging arms: both palms face the body', () => {
+    for (const dress of [false, true]) {
+      const p = poseFigure({ height: 1.7, build: 1, dress }, { kind: 'stand', phase: 0 }, createFigurePose());
+      // the left palm faces local −X (toward the body), the right is its mirror image (+X)
+      for (const [n, side] of [['handL', 1], ['handR', -1]] as const) {
+        const palm = new THREE.Vector3(-side, 0, 0).transformDirection(mat(p, n));
+        expect(palm.x * side).toBeLessThan(-0.9);
+      }
+    }
+  });
+  test('without ref, segmentMatrix is what it always was; with a ref parallel to the segment it falls back to it', () => {
+    const a: V3 = [0.1, 1, 0.2], b: V3 = [0.3, 0.4, 0.5], m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4();
+    segmentMatrix(a, b, 0.05, 0.04, m1);
+    segmentMatrix(a, b, 0.05, 0.04, m2, [b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    expect(Array.from(m2.elements)).toEqual(Array.from(m1.elements));
+    segmentMatrix(a, b, 0.05, 0.04, m3, [1, 0, 0]);
+    // same origin and long axis, X axis = ref made perpendicular, right-handed
+    expect(Array.from(m3.elements.slice(12, 15))).toEqual(Array.from(m1.elements.slice(12, 15)));
+    const y1 = new THREE.Vector3().setFromMatrixColumn(m1, 1), y3 = new THREE.Vector3().setFromMatrixColumn(m3, 1);
+    expect(y3.distanceTo(y1)).toBeLessThan(1e-12);
+    const x3 = new THREE.Vector3().setFromMatrixColumn(m3, 0), z3 = new THREE.Vector3().setFromMatrixColumn(m3, 2);
+    expect(x3.length()).toBeCloseTo(0.05, 12); expect(z3.length()).toBeCloseTo(0.04, 12);
+    expect(x3.clone().normalize().dot(y3.clone().normalize())).toBeCloseTo(0, 12);
+    expect(x3.clone().normalize().cross(y3.clone().normalize()).dot(z3.clone().normalize())).toBeCloseTo(1, 12);
+    expect(x3.x).toBeGreaterThan(0);
+  });
+});
+
+describe('restFigure', () => {
+  const rest = restFigure(createFigurePose());
+  test('no part matrix is zero; feet at y = 0; head top at 1 ± 0.02; finite', () => {
+    for (const n of PARTS) expect(mat(rest, n).elements.some((v) => v !== 0), n).toBe(true);
+    expect(rest.parts.every(Number.isFinite)).toBe(true);
+    expect(footY(rest)).toBeCloseTo(0, 9);
+    expect(rest.headTop).toBeGreaterThan(0.98); expect(rest.headTop).toBeLessThan(1.02);
+  });
+  test('standing straight, arms down, symmetric about x = 0, one roll per limb', () => {
+    for (const [a, b] of [['upperArmL', 'foreArmL'], ['thighL', 'shinL'], ['upperArmR', 'foreArmR'], ['thighR', 'shinR']] as const) {
+      const ya = new THREE.Vector3(0, -1, 0).transformDirection(mat(rest, a)), yb = new THREE.Vector3(0, -1, 0).transformDirection(mat(rest, b));
+      expect(ya.y).toBeCloseTo(-1, 9); expect(yb.y).toBeCloseTo(-1, 9);
+      expect(new THREE.Vector3(1, 0, 0).transformDirection(mat(rest, a)).x).toBeCloseTo(1, 9);
+    }
+    expect(at(rest, 'thighL', 0, 0, 0).x).toBeCloseTo(-at(rest, 'thighR', 0, 0, 0).x, 6);
+    expect(at(rest, 'footL', 0, 0, 0).y).toBeCloseTo(proportions({ height: 1, build: 1, dress: false }).footH, 6);
+    expect(at(rest, 'handL', 0, -1, 0).y).toBeLessThan(at(rest, 'handL', 0, 0, 0).y);
   });
 });
