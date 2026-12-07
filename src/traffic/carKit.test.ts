@@ -18,7 +18,7 @@ describe('buildCar', () => {
       expect(b.min.y, m).toBeGreaterThanOrEqual(0.1);             // wheels are separate; the body clears the ground
       expect(b.max.z - b.min.z, m).toBeLessThanOrEqual(d.width + 0.02);
       expect(CAR_PARTS.reduce((n, p) => n + tris(g[p]), 0), `${m} ${detail}`).toBeLessThanOrEqual(CAR_TRIS[detail]);
-      expect(g.paint.getAttribute('color'), m).toBeUndefined();
+      expect(g.paint.getAttribute('color').count, m).toBe(g.paint.getAttribute('position').count);   // the dust (white on the vintage cars); the paint itself is the instance colour
       for (const p of ['glass', 'trim', 'dark'] as const) expect(g[p].getAttribute('position').count, `${m} ${p}`).toBeGreaterThan(0);
     }
   });
@@ -57,11 +57,13 @@ describe('kit detail and wheels', () => {
     const bot = new THREE.Vector3(0, -1, 0).applyMatrix4(out); expect(bot.x - c.x).toBeLessThan(0);
   });
   test('hi modern models leave a wheel-arch gap around each wheel', () => {
+    // The body is a closed shell now (its floor passes over the axles), so the gap is asked of the body side: within 0.2 m of the car's flank.
     for (const m of MODELS.filter((k) => !SILHOUETTES[k].vintage)) {
       const d = DIMS[m], pos = buildCar(m, 'hi').paint.getAttribute('position');
       for (const sx of [-1, 1]) for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getZ(i)) <= d.width / 2 - 0.2) continue;
         const dx = pos.getX(i) - sx * d.wheelbase / 2, dy = pos.getY(i) - d.wheelR;
-        expect(Math.hypot(dx, dy), m).toBeGreaterThanOrEqual(d.wheelR);
+        expect(Math.hypot(dx, dy), m).toBeGreaterThanOrEqual(d.wheelR + 0.04);
       }
     }
   });

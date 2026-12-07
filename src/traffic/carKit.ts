@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarModel } from '../data/eras';
+import { buildShell, cabinRoom, shape3d } from './carBody';
 import { DIMS, rearOverhang, type MoverDims } from './models';
+
+export { bodyTop, buildShell, roofLine, shape3d } from './carBody';
 
 export type CarPart = 'paint' | 'glass' | 'trim' | 'dark';
 export const CAR_PARTS: readonly CarPart[] = ['paint', 'glass', 'trim', 'dark'];
 export type Detail = 'hi' | 'lo';
-export const CAR_TRIS: Record<Detail, number> = { hi: 2400, lo: 600 };
+export const CAR_TRIS: Record<Detail, number> = { hi: 9000, lo: 1400 };
 export const WHEEL_TRIS: Record<Detail, number> = { hi: 160, lo: 88 };
 
 /**
@@ -21,33 +24,39 @@ export interface Silhouette {
   sill: number; noseY: number; hoodY: number; belt: number; deckY: number; tailY: number;
   c0: number; c1: number; roof: number; ws: number; bw: number; cabinW: number; glass0?: number;
   chrome: boolean; vintage?: boolean; sign?: boolean; mast?: boolean;
+  // The third dimension (all optional, all L; defaults in carBody's shape3d):
+  noseTaper?: number; tailTaper?: number;   // half-width at the tip ÷ full half-width
+  taperLen?: number;                         // m back from each tip over which the taper runs
+  corner?: number;                           // shoulder radius of the body section, m
+  tumble?: number;                           // inward lean of the body side above the widest line, m
+  crown?: number;                            // rise of hood, roof and deck centre lines, m
+  lean?: number;                             // inward lean of the side glass, belt → roof, m
+  pinch?: number;                            // coke-bottle waist at the doors, m (0 = slab side)
 }
+// Plan and section of each decade (L): round 1950s, crisp coke-bottle 1970s, a box van, sharp 1980s, soft 2020s.
+const S50 = { noseTaper: 0.82, tailTaper: 0.86, taperLen: 0.7, corner: 0.16, tumble: 0.06, crown: 0.05, lean: 0.1, pinch: 0 };
+const S70 = { noseTaper: 0.93, tailTaper: 0.93, taperLen: 0.45, corner: 0.06, tumble: 0.04, crown: 0.02, lean: 0.12, pinch: 0.025 };
+const SVAN = { noseTaper: 0.9, tailTaper: 0.98, taperLen: 0.4, corner: 0.07, tumble: 0.02, crown: 0.03, lean: 0.04, pinch: 0 };
+const S80 = { noseTaper: 0.92, tailTaper: 0.94, taperLen: 0.45, corner: 0.04, tumble: 0.05, crown: 0.015, lean: 0.14, pinch: 0 };
+const S20 = { noseTaper: 0.86, tailTaper: 0.9, taperLen: 0.6, corner: 0.1, tumble: 0.07, crown: 0.03, lean: 0.13, pinch: 0 };
 export const SILHOUETTES: Record<CarModel, Silhouette> = {
   modelT: { sill: 0.55, noseY: 1.15, hoodY: 1.15, belt: 1.15, deckY: 1.1, tailY: 1.1, c0: -1.2, c1: 0.55, roof: 2.05, ws: 0, bw: 0, cabinW: 0.92, chrome: false, vintage: true },
   modelA: { sill: 0.5, noseY: 1.1, hoodY: 1.1, belt: 1.12, deckY: 1.05, tailY: 1.0, c0: -1.25, c1: 0.5, roof: 1.85, ws: 0.05, bw: 0, cabinW: 0.9, chrome: true, vintage: true },
-  sedan50: { sill: 0.32, noseY: 0.72, hoodY: 0.86, belt: 0.9, deckY: 0.88, tailY: 0.8, c0: -1.05, c1: 0.45, roof: 1.55, ws: 0.5, bw: 0.55, cabinW: 0.86, chrome: true },
-  publico: { sill: 0.32, noseY: 0.72, hoodY: 0.86, belt: 0.9, deckY: 0.88, tailY: 0.8, c0: -1.05, c1: 0.45, roof: 1.55, ws: 0.5, bw: 0.55, cabinW: 0.86, chrome: true, sign: true },
-  sedan70: { sill: 0.3, noseY: 0.66, hoodY: 0.76, belt: 0.82, deckY: 0.8, tailY: 0.74, c0: -1.1, c1: 0.45, roof: 1.38, ws: 0.65, bw: 0.55, cabinW: 0.86, chrome: true },
-  wagon70: { sill: 0.3, noseY: 0.66, hoodY: 0.76, belt: 0.82, deckY: 0.82, tailY: 0.8, c0: -1.89, c1: 0.45, roof: 1.42, ws: 0.65, bw: 0.12, cabinW: 0.86, chrome: true },
-  tvVan: { sill: 0.35, noseY: 0.8, hoodY: 0.95, belt: 1.0, deckY: 1.0, tailY: 1.0, c0: -2.28, c1: 1.2, roof: 2.05, ws: 0.35, bw: 0.02, cabinW: 0.97, glass0: 0.2, chrome: false, mast: true },
-  sedan80: { sill: 0.28, noseY: 0.62, hoodY: 0.72, belt: 0.8, deckY: 0.78, tailY: 0.72, c0: -1.05, c1: 0.55, roof: 1.36, ws: 0.6, bw: 0.45, cabinW: 0.86, chrome: false },
-  compact80: { sill: 0.27, noseY: 0.6, hoodY: 0.7, belt: 0.78, deckY: 0.8, tailY: 0.78, c0: -1.595, c1: 0.45, roof: 1.38, ws: 0.6, bw: 0.35, cabinW: 0.88, chrome: false },
+  sedan50: { sill: 0.32, noseY: 0.72, hoodY: 0.86, belt: 0.9, deckY: 0.88, tailY: 0.8, c0: -1.05, c1: 0.45, roof: 1.55, ws: 0.5, bw: 0.55, cabinW: 0.86, chrome: true, ...S50 },
+  publico: { sill: 0.32, noseY: 0.72, hoodY: 0.86, belt: 0.9, deckY: 0.88, tailY: 0.8, c0: -1.05, c1: 0.45, roof: 1.55, ws: 0.5, bw: 0.55, cabinW: 0.86, chrome: true, sign: true, ...S50 },
+  sedan70: { sill: 0.3, noseY: 0.66, hoodY: 0.76, belt: 0.82, deckY: 0.8, tailY: 0.74, c0: -1.1, c1: 0.45, roof: 1.38, ws: 0.65, bw: 0.55, cabinW: 0.86, chrome: true, ...S70 },
+  wagon70: { sill: 0.3, noseY: 0.66, hoodY: 0.76, belt: 0.82, deckY: 0.82, tailY: 0.8, c0: -1.89, c1: 0.45, roof: 1.42, ws: 0.65, bw: 0.12, cabinW: 0.86, chrome: true, ...S70 },
+  tvVan: { sill: 0.35, noseY: 0.8, hoodY: 0.95, belt: 1.0, deckY: 1.0, tailY: 1.0, c0: -2.28, c1: 1.2, roof: 2.05, ws: 0.35, bw: 0.02, cabinW: 0.97, glass0: 0.2, chrome: false, mast: true, ...SVAN },
+  sedan80: { sill: 0.28, noseY: 0.62, hoodY: 0.72, belt: 0.8, deckY: 0.78, tailY: 0.72, c0: -1.05, c1: 0.55, roof: 1.36, ws: 0.6, bw: 0.45, cabinW: 0.86, chrome: false, ...S80 },
+  compact80: { sill: 0.27, noseY: 0.6, hoodY: 0.7, belt: 0.78, deckY: 0.8, tailY: 0.78, c0: -1.595, c1: 0.45, roof: 1.38, ws: 0.6, bw: 0.35, cabinW: 0.88, chrome: false, ...S80 },
   // 2024 bridge cars (inferred L): high belt line, short hood, steep tail, no chrome, no badges.
-  suv20: { sill: 0.3, noseY: 0.95, hoodY: 1.0, belt: 1.08, deckY: 1.1, tailY: 1.0, c0: -1.9, c1: 0.6, roof: 1.65, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false },
-  hatch20: { sill: 0.28, noseY: 0.78, hoodY: 0.86, belt: 0.95, deckY: 0.97, tailY: 0.9, c0: -1.6, c1: 0.5, roof: 1.47, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false },
+  suv20: { sill: 0.3, noseY: 0.95, hoodY: 1.0, belt: 1.08, deckY: 1.1, tailY: 1.0, c0: -1.9, c1: 0.6, roof: 1.65, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false, ...S20 },
+  hatch20: { sill: 0.28, noseY: 0.78, hoodY: 0.86, belt: 0.95, deckY: 0.97, tailY: 0.9, c0: -1.6, c1: 0.5, roof: 1.47, ws: 0.55, bw: 0.12, cabinW: 0.88, chrome: false, ...S20 },
 };
 
 type P2 = [number, number];
 const C = { chrome: 0xd8d8d4, black: 0x1c1c1c, grille: 0x2a2a28, lamp: 0xf2efe6, tail: 0x8a1a14, sign: 0xe8e2d0, under: 0x151515, glassEdge: 0x101214, cabin: 0x3a3632, seat: 0x6a5a4c };
 
-/** Arch over a wheel at x = xc (radius r, centre height wr) cut into the bottom edge at `sill`, from rear to front. */
-function arch(xc: number, wr: number, r: number, sill: number, steps: number): P2[] {
-  const dy = sill - wr;
-  if (Math.abs(dy) >= r) return [];
-  const t0 = Math.asin(dy / r), out: P2[] = [];
-  for (let i = 0; i <= steps; i++) { const t = Math.PI - t0 - ((Math.PI - 2 * t0) * i) / steps; out.push([xc + r * Math.cos(t), wr + r * Math.sin(t)]); }
-  return out;
-}
 function extrude(pts: P2[], depth: number, bevel: number, detail: Detail): THREE.BufferGeometry {
   const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
   // bevelOffset −b keeps the bevelled outline inside the side profile (a bevel otherwise grows it by bevelSize).
@@ -70,13 +79,6 @@ const cylX = (r: number, len: number, x: number, y: number, z: number, seg: numb
 function merge(list: THREE.BufferGeometry[]) {
   const flat = list.map((g) => { const n = g.index ? g.toNonIndexed() : g; if (n !== g) g.dispose(); n.deleteAttribute('uv'); return n; });
   const m = mergeGeometries(flat, false)!; flat.forEach((g) => g.dispose()); return m;
-}
-
-/** One flat pane from four corners (counter-clockwise seen from the side it faces). */
-function quad(a: [number, number, number], b: [number, number, number], c: [number, number, number], d: [number, number, number]) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
-  return g;
 }
 
 /**
@@ -116,83 +118,40 @@ function interior(model: CarModel, x0: number, x1: number, cw: number, belt: num
   return out;
 }
 
-/** A vertex-coloured window slab: the cabin outline pulled in by `inset`, extruded a hair wider than the cabin. */
-function windowSlab(s: Silhouette, d: MoverDims, detail: Detail): THREE.BufferGeometry {
-  const inset = 0.06, b = s.belt + 0.04, top = s.roof - inset;
-  const x0 = Math.max(s.c0 - s.bw + inset, s.glass0 ?? -Infinity), x1 = s.c1 + s.ws - inset;   // raked windshield and back window
-  const pts: P2[] = [[x0, b], [x1, b], [s.c1 + inset * 0.5, top], [Math.max(s.c0 + inset * 0.5, s.glass0 ?? -Infinity), top]];
-  return colored(extrude(pts, d.width * s.cabinW + 0.012, 0, detail), C.glassEdge);
-}
-
 /** Undercarriage bottom (m above the ground): it hides a low driver's shins between the wheels. */
 export const UNDER_Y = 0.12;
-const PW = 0.07, PD = 0.06, RT = 0.06;   // pillar width (side view), pillar depth (across), roof thickness
-/**
- * The 'hi' modern cabin, hollow (spec 4c §5: the drivers' upper bodies show through the glass): a roof on A, B and C
- * pillars (van: the cargo box stays solid behind `glass0`), see-through panes in the openings, a dark interior.
- */
-function hollowCabin(model: CarModel, d: MoverDims, s: Silhouette) {
-  const cw = d.width * s.cabinW, h = s.roof - s.belt, xa = s.c1 + s.ws, xc = s.c0 - s.bw, van = s.glass0 !== undefined;
-  const fx = (y: number) => xa + (s.c1 - xa) * (y - s.belt) / h, bx = (y: number) => xc + (s.c0 - xc) * (y - s.belt) / h;   // windshield and back-window lines
-  const y0 = s.belt - 0.02, yb = s.belt + 0.01, yt = s.roof - RT, zs = cw / 2 - PD / 2, zg = cw / 2 - 0.025;
-  const paint: THREE.BufferGeometry[] = [
-    extrude([[s.c0, yt], [s.c1, yt], [s.c1, s.roof], [s.c0, s.roof]], cw, 0.02, 'hi'),                                  // roof
-  ];
-  for (const side of [-1, 1]) {
-    paint.push(extrude([[xa, y0], [xa - PW, y0], [s.c1 - PW, s.roof], [s.c1, s.roof]], PD, 0, 'hi').translate(0, 0, side * zs));   // A
-    if (!van) paint.push(extrude([[xc, y0], [xc + 1.6 * PW, y0], [s.c0 + 1.6 * PW, s.roof], [s.c0, s.roof]], PD, 0, 'hi').translate(0, 0, side * zs));   // C
-    if (!van) paint.push(boxAt(0.08, s.roof - y0, PD, (s.c0 + s.c1) / 2, (s.roof + y0) / 2, side * zs));           // B
-  }
-  // Van: the cargo box behind the cab, solid up to the roof (its front face is the cab's back wall).
-  if (van) paint.push(extrude([[xc, y0], [s.glass0!, y0], [s.glass0!, s.roof], [s.c0, s.roof]], cw, 0.04, 'hi'));
-  const rear = (y: number) => (van ? s.glass0! : bx(y) + 0.8 * PW), front = (y: number) => fx(y) - PW / 2;
-  const panes = [
-    quad([fx(yb) - 0.02, yb, zg], [fx(yb) - 0.02, yb, -zg], [fx(yt) - 0.02, yt, -zg], [fx(yt) - 0.02, yt, zg]),   // windshield
-  ];
-  if (!van) panes.push(quad([bx(yb) + 0.02, yb, -zg], [bx(yb) + 0.02, yb, zg], [bx(yt) + 0.02, yt, zg], [bx(yt) + 0.02, yt, -zg]));   // back window
-  for (const side of [-1, 1]) {
-    const z = side * zg, a: [number, number, number] = [rear(yb), yb, z], b: [number, number, number] = [front(yb), yb, z];
-    const c: [number, number, number] = [front(yt), yt, z], e: [number, number, number] = [rear(yt), yt, z];
-    panes.push(side > 0 ? quad(a, b, c, e) : quad(b, a, e, c));
-  }
-  const glass = colored(merge(panes), C.glassEdge);
-  const dark = interior(model, van ? s.glass0! : bx(s.belt) + 0.05, fx(s.belt) - 0.04, cw, s.belt, yt, !van);
-  return { paint, glass, dark };
-}
+const RT = 0.06;   // roof thickness: seat backs and people stay this far under the roof line
+/** Indexed pieces with the same attributes → one indexed geometry (the pieces are disposed). */
+function join(list: THREE.BufferGeometry[]) { const m = mergeGeometries(list, false)!; list.forEach((g) => g.dispose()); return m; }
 
+/**
+ * A modern car: the lofted shell (carBody: body, cabin, cut glass, arches), the hollow cabin's seats, dash and wheel on
+ * 'hi' (spec 4c §5: the drivers' upper bodies show through the glass), and the plain details of phase 4c.
+ */
 function modern(model: CarModel, detail: Detail) {
-  const d = DIMS[model], s = SILHOUETTES[model], wb2 = d.wheelbase / 2, xn = wb2 + d.front, xt = -(wb2 + rearOverhang(d));
-  const R = d.wheelR + 0.05, steps = detail === 'hi' ? 7 : 3;
-  const body: P2[] = [
-    [xt + 0.08, s.sill], ...arch(-wb2, d.wheelR, R, s.sill, steps), ...arch(wb2, d.wheelR, R, s.sill, steps), [xn - 0.08, s.sill],
-    [xn, s.sill + 0.12], [xn, s.noseY], [xn - 0.14, s.hoodY], [s.c1 + s.ws, s.belt], [s.c0 - s.bw, s.belt], [xt + 0.14, s.deckY], [xt, s.tailY], [xt, s.sill + 0.12],
-  ];
-  const cabin: P2[] = [[s.c0 - s.bw, s.belt - 0.02], [s.c1 + s.ws, s.belt - 0.02], [s.c1, s.roof], [s.c0, s.roof]];
-  const hollow = detail === 'hi' ? hollowCabin(model, d, s) : undefined;
-  const paint = merge([
-    extrude(body, d.width, 0.05, detail),
-    ...(hollow ? hollow.paint : [
-      extrude(cabin, d.width * s.cabinW, 0.04, detail),
-      boxAt(0.09, s.roof - s.belt - 0.02, d.width * s.cabinW + 0.014, (s.c0 + s.c1) / 2, (s.roof + s.belt) / 2, 0),   // B pillar over the glass
-    ]),
-  ]);
-  const glass = hollow ? hollow.glass : windowSlab(s, d, detail);
-  const bumper = s.chrome ? C.chrome : C.black, seg = detail === 'hi' ? 10 : 6, ly = s.noseY - 0.14, lz = d.width / 2 - 0.26;
+  const d = DIMS[model], s = SILHOUETTES[model], k = shape3d(s), wb2 = d.wheelbase / 2, xn = wb2 + d.front, xt = -(wb2 + rearOverhang(d));
+  const R = d.wheelR + 0.05, shell = buildShell(d, s, detail), van = s.glass0 !== undefined;
+  // The nose and the tail are tapered and round: bars, lamps and lights keep to the flat of each end and reach back into the body.
+  const end = Math.min(0.14, Math.max(0.03, 0.9 * k.corner)), wN = d.width / 2 * k.noseTaper, wT = d.width / 2 * k.tailTaper;
+  const bumper = s.chrome ? C.chrome : C.black, seg = detail === 'hi' ? 10 : 6, ly = s.noseY - 0.14, lz = Math.min(d.width / 2 - 0.26, wN - 0.1), tz = Math.min(d.width / 2 - 0.26, wT - end - 0.09);
   const trim = merge([
-    colored(boxAt(0.1, 0.12, d.width - 0.02, xn - 0.03, s.sill + 0.12, 0), bumper),
-    colored(boxAt(0.1, 0.12, d.width - 0.02, xt + 0.03, s.sill + 0.12, 0), bumper),
-    colored(cylX(0.085, 0.04, xn + 0.005, ly, lz, seg), C.chrome), colored(cylX(0.085, 0.04, xn + 0.005, ly, -lz, seg), C.chrome),
+    ...shell.trim,
+    colored(boxAt(0.1, 0.12, 2 * wN - 0.04, xn - 0.03, s.sill + 0.12, 0), bumper),
+    colored(boxAt(0.1, 0.12, 2 * wT - 0.04, xt + 0.03, s.sill + 0.12, 0), bumper),
+    ...[-1, 1].map((side) => colored(cylX(0.085, 0.04 + end, xn + 0.005 - end / 2, ly, side * lz, seg), C.chrome)),
   ]);
+  const [x0, x1] = cabinRoom(d, s);
   const darkParts = [
+    ...shell.dark,
     colored(boxAt(0.03, Math.max(0.08, s.noseY - s.sill - 0.3), d.width - 0.7, xn - 0.005, (s.noseY + s.sill + 0.2) / 2, 0), C.grille),
-    colored(boxAt(0.03, 0.12, 0.28, xt - 0.005, s.tailY - 0.12, lz), C.tail), colored(boxAt(0.03, 0.12, 0.28, xt - 0.005, s.tailY - 0.12, -lz), C.tail),
+    ...[-1, 1].map((side) => colored(boxAt(0.03 + end, 0.12, 0.28, xt - 0.005 + end / 2, s.tailY - 0.12, side * tz), C.tail)),
     colored(boxAt(d.wheelbase - 2 * R, Math.max(0.05, s.sill - UNDER_Y), d.width * 0.8, 0, (s.sill + UNDER_Y) / 2, 0), C.under),
-    ...(hollow ? hollow.dark : []),
-    colored(cylX(0.075, 0.03, xn + 0.02, ly, lz, seg), C.lamp), colored(cylX(0.075, 0.03, xn + 0.02, ly, -lz, seg), C.lamp),
+    ...(detail === 'hi' ? interior(model, x0, x1, d.width * s.cabinW, s.belt, s.roof - RT, !van) : []),
+    ...[-1, 1].map((side) => colored(cylX(0.075, 0.03, xn + 0.02, ly, side * lz, seg), C.lamp)),
   ];
-  if (s.sign) darkParts.push(colored(boxAt(0.55, 0.16, 0.28, (s.c0 + s.c1) / 2, s.roof + 0.08, 0), C.sign));
+  if (s.sign) darkParts.push(colored(boxAt(0.55, 0.16, 0.28, (s.c0 + s.c1) / 2, s.roof + k.crown + 0.07, 0), C.sign));
   if (s.mast) darkParts.push(colored(new THREE.CylinderGeometry(0.025, 0.03, 0.3, 5).translate(s.c0 + 0.4, s.roof + 0.15, -d.width * 0.3), C.black));
-  return { paint, glass, trim, dark: merge(darkParts) };
+  return { paint: join(shell.paint), glass: join(shell.glass), trim, dark: merge(darkParts) };
 }
 
 function vintage(model: CarModel, detail: Detail) {
@@ -252,10 +211,15 @@ function vintage(model: CarModel, detail: Detail) {
   return { paint, glass, trim, dark };
 }
 
+/**
+ * The four meshes of a car. The paint's `color` attribute is its dust (white = clean; the instance colour is the paint).
+ * Modern cars come with their normals (smooth lofts); the vintage boxes are flat-shaded.
+ */
 export function buildCar(model: CarModel, detail: Detail): Record<CarPart, THREE.BufferGeometry> {
-  const g = SILHOUETTES[model].vintage ? vintage(model, detail) : modern(model, detail);
-  g.paint.deleteAttribute('color');
+  if (!SILHOUETTES[model].vintage) return modern(model, detail);
+  const g = vintage(model, detail);
   for (const p of CAR_PARTS) g[p].computeVertexNormals();
+  g.paint.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.paint.getAttribute('position').count * 3).fill(1), 3));
   return g;
 }
 

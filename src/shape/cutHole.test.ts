@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { boxHole, circleHole, cutHole, extrudeLoop } from './cutHole';
-import { hasNaN, openEdges, tris } from './testing';
+import { flippedEdges, hasNaN, openEdges, tris } from './testing';
 
 /** An n × n indexed grid on z = 0, side `size`, centred, normal +z, with smooth normals. */
 function grid(n: number, size: number): THREE.BufferGeometry {
@@ -83,15 +83,17 @@ describe('extrudeLoop', () => {
     const band = extrudeLoop(cut.geometry, cut.loops[0], down, { cap: true });
     expect(openEdges(band)).toBe(cut.loops[0].length);
   });
-  it('faces the hole axis and the cap faces away', () => {
+  it('is a recess seen from the front: the band faces the hole axis, the cap faces back out, one winding', () => {
     const band = extrudeLoop(cut.geometry, cut.loops[0], down, { cap: true });
     const p = band.getAttribute('position'), n = band.getAttribute('normal'), ix = band.index!;
-    let inward = 0, side = 0, capDown = 0;
+    let inward = 0, side = 0, capOut = 0, cap = 0;
     for (let i = 0; i < p.count; i++) {
-      if (p.getZ(i) < -0.05 && Math.abs(n.getZ(i)) > 0.99) { capDown += n.getZ(i) < 0 ? 1 : 0; continue; }
+      if (p.getZ(i) < -0.05 && Math.abs(n.getZ(i)) > 0.99) { cap++; capOut += n.getZ(i) > 0 ? 1 : 0; continue; }
       side++; if (-(n.getX(i) * p.getX(i) + n.getY(i) * p.getY(i)) > 0) inward++;
     }
-    expect(side).toBeGreaterThan(0); expect(inward).toBe(side); expect(capDown).toBeGreaterThan(0);
+    expect(side).toBeGreaterThan(0); expect(inward).toBe(side);
+    expect(cap).toBe(cut.loops[0].length + 1); expect(capOut).toBe(cap);   // the plane the hole was cut from faces +z; so does the floor of the recess
+    expect(flippedEdges(band)).toBe(0);                                    // band and cap run the same way (welded at the cap's rim)
     for (const t of triStats(band)) expect(t.area).toBeGreaterThan(0);
     expect(ix.count % 3).toBe(0);
   });

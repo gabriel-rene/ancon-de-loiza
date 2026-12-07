@@ -134,7 +134,11 @@ function renormal(g: THREE.BufferGeometry, nor: THREE.BufferAttribute, verts: nu
   });
 }
 
-/** A band from a boundary loop to its offset copy (own vertices, so the lip edge is a crease); `cap` closes the far end with a fan; `open` leaves the gap between the last and first vertex (for an arc). */
+/**
+ * A band from a boundary loop to its offset copy (own vertices, so the lip edge is a crease); `cap` closes the far end with a fan; `open` leaves the
+ * gap between the last and first vertex (for an arc). For an offset that points behind the surface, the band faces the hole's axis and the cap faces
+ * back out through the hole (a recess seen from the front: a wheel well, a window reveal).
+ */
 export function extrudeLoop(g: THREE.BufferGeometry, loop: number[], offset: (p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3, opts?: { cap?: boolean; open?: boolean }): THREE.BufferGeometry {
   if (opts?.cap && opts.open) throw new Error('extrudeLoop: cap needs a closed loop');
   const n = loop.length, src = g.getAttribute('position'), p = new THREE.Vector3(), q = new THREE.Vector3();
@@ -148,7 +152,7 @@ export function extrudeLoop(g: THREE.BufferGeometry, loop: number[], offset: (p:
     let cx = 0, cy = 0, cz = 0;
     for (let k = 0; k < n; k++) { cx += pos[(n + k) * 3]; cy += pos[(n + k) * 3 + 1]; cz += pos[(n + k) * 3 + 2]; pos.push(pos[(n + k) * 3], pos[(n + k) * 3 + 1], pos[(n + k) * 3 + 2]); }
     pos.push(cx / n, cy / n, cz / n);
-    for (let k = 0; k < n; k++) idx.push(base + n, base + k, base + (k + 1) % n);
+    for (let k = 0; k < n; k++) idx.push(base + n, base + (k + 1) % n, base + k);          // the floor of the recess faces its mouth, like the band's inside
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
