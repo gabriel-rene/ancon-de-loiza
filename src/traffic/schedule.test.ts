@@ -30,7 +30,7 @@ describe('planLeg', () => {
         expect(s.boardEnd, `${id} ${leg}`).toBeLessThanOrEqual(T.load - 20 + 1e-6);
         expect(s.offDeck, `${id} ${leg}`).toBeLessThanOrEqual(T.unload - 16 + 1e-6);
         expect(s.spawn.t0, id).toBeLessThan(0);                                   // queues during the previous leg
-        expect(s.spawn.t0, id).toBeGreaterThan(-legDuration(T) + T.load + T.castOff);   // …after it cast off
+        expect(s.spawn.t0, id).toBeGreaterThanOrEqual(-legDuration(T));   // …once it has started (Look R6: this bank is idle while it loads on the other)
         expect(tripDuration(s.spawn) + s.spawn.t0, id).toBeLessThan(-T.unload - T.dock);   // …and is in line before it docks
       }
       expect(p.load.boardEnd).toBe(Math.max(0, ...p.movers.map((s) => s.boardEnd)));

@@ -53,7 +53,8 @@ export const NO_LOAD: DeckLoad = { rects: [], boardEnd: 0, offEnd: 0, helmAshore
 /** Haulers step this far outboard toward the rope (m) while a load moves on or off (spec 4c §2 fit ruling). */
 export const HAUL_ASIDE = 0.25;
 
-export const HAUL_HZ = 0.5, STROKE_S = 7, PUSH = 0.65, POLE_BED = 2.1, STEER_DEPTH = 0.5;
+/** STROKE_S stays 7 s: the vessel is shown faster than the stroke, a calm crew wins (L, Look ruling R5). */
+export const HAUL_HZ = 0.8, STROKE_S = 7, PUSH = 0.65, POLE_BED = 2.1, STEER_DEPTH = 0.5;
 /** A pole tip on the ground rests this far above it. */
 export const TIP_REST = 0.03;
 /** Push poles pass the hull's top edge this far outboard (pole radius 0.045 + margin). */
@@ -275,9 +276,16 @@ function applyShape(s: PoleShape, f: ActorFrame) {
 }
 
 // ---- rope haulers ----
+/**
+ * A rope hand reaches HAUL_FWD m ahead of the hauler (toward travel) and pulls back to HAUL_BACK: 0.7 m, ≈ 1.17 × the
+ * old 0.4 / −0.2 stroke for the faster trip (Look §12 asks 1.25 × as far as the arm still reaches). The arm never quite
+ * reaches the rope line from where the haulers stand (it stretches toward it, ≈ 10 cm short at the ends of a pull);
+ * recentred a little ahead, where it comes closest, the worst stretch stays within 6 mm of the old stroke's (L).
+ */
+export const HAUL_FWD = 0.4, HAUL_BACK = -0.3;
 function ropeHand(p: number, tr: number, x: number, side: number, L: DeckLayout, out: V3): V3 {
-  const pull = p < 0.5, u = pull ? p / 0.5 : (p - 0.5) / 0.5;
-  const h = pull ? 0.4 - 0.6 * smooth(u) : -0.2 + 0.6 * smooth(u);
+  const pull = p < 0.5, u = pull ? p / 0.5 : (p - 0.5) / 0.5, span = HAUL_FWD - HAUL_BACK;
+  const h = pull ? HAUL_FWD - span * smooth(u) : HAUL_BACK + span * smooth(u);
   return set3(out, x + tr * h, L.guideY + (pull ? 0 : 0.08 * Math.sin(Math.PI * u)), side * L.ropeZ);
 }
 function hauler(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f: ActorFrame) {

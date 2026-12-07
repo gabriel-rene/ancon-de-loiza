@@ -23,11 +23,11 @@ const set = (o: FaunaPose, x: number, y: number, z: number, yaw: number, pitch: 
  * ride camera faces then (a pure function of the crossing clock, like the mullet); clamped to `margin` m inside the
  * banks. When the banks leave less than `near` m ahead (the ferry near the bank it faces), the pass crosses behind the
  * ferry instead, out of the ride view: a pelican a few metres from the camera reads as a toy (art gate, Task 11b).
- * It starts `half` m out to the side and flies speed·period = 512 m, so the ends lie ≤ 272 m out to the side,
- * outside the ride view.
+ * It starts `half` m out to the side and flies speed·period = 480 m, so the ends lie ≤ 240 m out to the side,
+ * outside the ride view. Period 60 s (was 64): with the 96 s leg it keeps the 1840 ride view's pelican share ≥ 30 % (Look R7).
  */
 export const FLOCK = {
-  period: 64, speed: 8, half: 240, ahead: [40, 70] as [number, number], margin: 20, near: 30,
+  period: 60, speed: 8, half: 240, ahead: [40, 70] as [number, number], margin: 20, near: 30,
   gapBack: 5, gapSide: 2.5, beatHz: 1.25, beats: 3, glide: 2.2, amp: 0.55,
 };
 const _fs = createCrossingState();

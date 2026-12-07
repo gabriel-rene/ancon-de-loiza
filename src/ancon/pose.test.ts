@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { type EraId } from '../data/eras';
 import { RIVER_DIR } from '../geo/constants';
 import { CROSSING_TIMINGS as T, createCrossingState, crossingState, legDuration } from './crossing';
-import { apronLift, computeVesselPose, createVesselPose } from './pose';
+import { apronLift, computeVesselPose, createVesselPose, PITCH_PER_ACCEL } from './pose';
 import { ctxFor } from './testing';
 
 const L = legDuration(), MID = T.load + T.castOff + T.cross / 2;
@@ -44,11 +44,17 @@ describe('vessel pose', () => {
     }
     expect(big).toBeLessThan(small);
   });
-  test('cruise ≈ 1 m/s (dock-to-dock line = span − 2·(reach − APRON_REST), 122–138 m) and a matrix that matches position', () => {
+  test('peak surge pitch on a 130 m line is 0.010–0.016 rad (as calm as at the old 144 s crossing)', () => {
+    const st = createCrossingState();
+    let peak = 0;
+    for (let c = 0; c < L; c += 0.05) peak = Math.max(peak, Math.abs(PITCH_PER_ACCEL * crossingState(c, st).a * 130));
+    expect(peak).toBeGreaterThanOrEqual(0.010); expect(peak).toBeLessThanOrEqual(0.016);
+  });
+  test('cruise ≈ 2.5–3.4 m/s (dock-to-dock line = span − 2·(reach − APRON_REST), 115–160 m, in 47 s of cruise) and a matrix that matches position', () => {
     for (const id of ['1935', '1984'] as EraId[]) {
       const ctx = ctxFor(id);
       expect(ctx.lineLen).toBeGreaterThan(115); expect(ctx.lineLen).toBeLessThan(160);
-      expect(Math.abs(poseAt(id, MID).speed)).toBeGreaterThan(0.85); expect(Math.abs(poseAt(id, MID).speed)).toBeLessThan(1.3);
+      expect(Math.abs(poseAt(id, MID).speed)).toBeGreaterThan(2.4); expect(Math.abs(poseAt(id, MID).speed)).toBeLessThan(3.5);
     }
     const p = poseAt('1984', MID);
     expect(p.matrix.elements[12]).toBeCloseTo(p.position.x, 9); expect(p.matrix.elements[14]).toBeCloseTo(p.position.z, 9);

@@ -55,8 +55,10 @@ export function mullet(clock: number, w: FaunaWorld, out: FaunaPose): FaunaPose 
  * Manatee (spec 5 §3.2): surfaces every 60–90 s at spots in its strip (site.ts), stepping `step` m along the
  * crossing each time and turning back at the strip's ends, with a slow sideways wander (≤ b). 5–15 m apart.
  * Snout up (first quarter), then the back rolls over and it goes down, moving `fwd` m.
+ * Every 80 ± 5 s (was 75 ± 7.5; still 70–90 s apart): with the 96 s leg the 1840 ride view keeps framing ≥ 30 % of
+ * the surfacings (Look R7).
  */
-export const MANATEE = { period: 75, jitter: 7.5, dur: 4.2, step: 10, wander: 0.7, fwd: 1.5 };
+export const MANATEE = { period: 80, jitter: 5, dur: 4.2, step: 10, wander: 0.7, fwd: 1.5 };
 export const manateeTime = (k: number) => eventTime(k, MANATEE.period, MANATEE.jitter, 89);
 export function manateeSpot(k: number, w: FaunaWorld, out: number[]) {
   const { c, a, b } = w.site.manatee, d = w.site.geom.dir, l = w.site.lateral;

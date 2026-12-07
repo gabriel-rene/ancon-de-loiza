@@ -6,6 +6,9 @@ import { computeVesselPose, createVesselPose } from './pose';
 import { RopeSet } from './RopeSet';
 import { mooringLocal, ropeRig } from './rigging';
 import { ctxFor, fields512 } from './testing';
+import { CROSSING_TIMINGS as T } from './crossing';
+
+const MID = T.load + T.castOff + T.cross / 2;
 
 const make = (id: EraId) => {
   const ctx = ctxFor(id), bank = getEra(id).river.bankOffset.value;
@@ -27,7 +30,7 @@ test('line count per era kind', () => {
 });
 test('hauling rope starts at its east post and stays finite while crossing', () => {
   const { ctx, bank, set } = make('1975');
-  set.update(computeVesselPose(90, ctx, createVesselPose()), 0.001);
+  set.update(computeVesselPose(MID, ctx, createVesselPose()), 0.001);
   const { p, c } = firstRing(set), post = ropeRig(ctx.geom, ctx.layout, fields512(bank)).east[0];
   expect(p.every(Number.isFinite)).toBe(true);
   expect(Math.hypot(c[0] - post[0], c[1] - post[1], c[2] - post[2])).toBeLessThan(1e-3);

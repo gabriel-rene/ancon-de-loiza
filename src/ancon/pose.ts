@@ -37,7 +37,7 @@ export const DRIFT_PER_FLOW: Record<Propulsion, number> = { poles: 6, ropes: 1.5
 /** Crab angle (rad) per m/s of current: the crew points the leading end upstream (research §2.3: the helmsman "moves with the river's flow"). */
 export const CRAB_PER_FLOW: Record<Propulsion, number> = { poles: 0.05, ropes: 0.015, moored: 0 };
 /** Bow-up pitch (rad) per m/s² of surge acceleration. */
-export const PITCH_PER_ACCEL = 0.15;
+export const PITCH_PER_ACCEL = 0.04;
 /** Share of the periodic motion the vessel loses while docked, its end held by the landing (inferred). */
 export const DOCK_HOLD = 0.8;
 const APRON_UP = 0.12, APRON_DOWN = -0.14;

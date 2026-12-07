@@ -17,7 +17,7 @@ test('sample 0 is the trailing end now; ages step by WAKE_DT', () => {
   const hx = Math.cos(p.yaw), hz = -Math.sin(p.yaw);
   expect(w[0]).toBeCloseTo(p.position.x - hx * layout.reach * p.travel, 4);
   expect(w[1]).toBeCloseTo(p.position.z - hz * layout.reach * p.travel, 4);
-  for (let i = 0; i < WAKE_N; i++) expect(w[i * 4 + 2]).toBeCloseTo(i * WAKE_DT, 9);
+  for (let i = 0; i < WAKE_N; i++) expect(w[i * 4 + 2]).toBe(Math.fround(i * WAKE_DT));
 });
 test('mid-crossing the trail lies behind at full strength; exactly 0 whenever the ferry is docked', () => {
   const w = run(MID), p = computeVesselPose(MID, ctx, createVesselPose());
@@ -50,7 +50,7 @@ test('the shader-side trail box holds every live sample (hull-local) and is empt
     expect(lx).toBeGreaterThan(box.x); expect(lx).toBeLessThan(box.y);
     expect(lz).toBeGreaterThan(box.z); expect(lz).toBeLessThan(box.w);
   }
-  expect(box.y - box.x).toBeLessThan(60);                       // ≈ 22 s of track at ~1 m/s + spread, not the whole river
+  expect(box.y - box.x).toBeLessThan(60);                       // ≈ 10 s of track at ≈ 2.8 m/s + spread, not the whole river
   updateWakeUniforms(computeVesselPose(5, ctx, createVesselPose()), ctx);
   expect(box.x).toBeGreaterThan(box.y);
   clearWakeUniforms();

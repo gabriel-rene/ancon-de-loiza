@@ -9,6 +9,13 @@ export interface Fact {
   inferred?: true;
 }
 
+/** Look §12 (ruling P5): the trip runs ≈ 3 × faster than a hand-hauled crossing; last fact of every era but 1986 (moored). */
+const SHOWN_FASTER: Fact = {
+  text: { es: 'El viaje se muestra más rápido de lo que era. Aquí el ancón cruza en cerca de un minuto. El cruce real, a mano, tomaba más tiempo.',
+          en: 'The trip is shown faster than it was. Here the ferry crosses in about a minute. The real crossing, by hand, took longer.' },
+  sources: [], inferred: true,
+};
+
 export const FACTS: Record<EraId, Fact[]> = {
   '1821': [
     { text: { es: 'Auguste Plée dibujó la desembocadura del río hacia 1821–1823. Su dibujo muestra una embarcación cruzando el río. El original está en el Muséum d’Histoire Naturelle de París.',
@@ -26,6 +33,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'Este capítulo abre como un boceto a pluma. Es nuestra escena en estilo de boceto, no el dibujo de Plée. La barcaza, el hombre con la pértiga y la orilla son nuestra reconstrucción.',
               en: 'This chapter opens as a pen sketch. It is our scene in a sketch style, not Plée’s drawing. The barge, the poler and the bank are our reconstruction.' },
       sources: [], inferred: true },
+    SHOWN_FASTER,
   ],
   '1840': [
     { text: { es: 'En 1824 el gobernador Miguel de la Torre ordenó poner un «ancón de pasaje» en el camino real. Ya funcionaba en 1827.',
@@ -40,6 +48,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'La iglesia de San Patricio, en el pueblo, se construyó en 1645 y se amplió en 1729. Sus muros gruesos sirvieron de refugio en huracanes e inundaciones.',
               en: 'The San Patricio church in town was built in 1645 and enlarged in 1729. Its thick walls served as a refuge in hurricanes and floods.' },
       sources: ['S14'] },
+    SHOWN_FASTER,
   ],
   '1900': [
     { text: { es: 'La familia Iturregui, dueña de tierras de caña, operaba el cruce para los trabajadores que venían del este (Río Grande, Luquillo, Fajardo) y del oeste (Carolina, San Juan). No se sabe con certeza cuándo empezó.',
@@ -57,6 +66,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'Según el DRNA, en Piñones hay unas 96 especies de aves, entre ellas el pelícano pardo, en peligro de extinción. El islote Carmelita, en la laguna de Piñones, podría ser la colonia de garzas más importante de Puerto Rico.',
               en: 'According to DRNA, Piñones has about 96 bird species, among them the endangered brown pelican. Carmelita islet, in the Piñones lagoon, may be the most important heron colony in Puerto Rico.' },
       sources: ['S22'] },
+    SHOWN_FASTER,
   ],
   '1925': [
     { text: { es: 'Pedro Cortijo Calderón, «Papá Pedro», trabajaba la barcaza para los Iturregui. En 1920 la compró y fue su primer concesionario.',
@@ -68,6 +78,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'Cruzar costaba 10 centavos por persona, con su medio de transporte incluido.',
               en: 'A crossing cost 10 cents per person, their means of transport included.' },
       sources: ['S1'] },
+    SHOWN_FASTER,
   ],
   '1935': [
     { text: { es: 'En los años 30 la plataforma llevaba un solo vehículo, además de personas y animales.',
@@ -85,6 +96,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'Con más carros, la plataforma se fue agrandando: para dos vehículos, luego para cuatro, luego para seis.',
               en: 'As cars increased, the platform was made bigger: for two vehicles, then for four, then for six.' },
       sources: ['S1'] },
+    SHOWN_FASTER,
   ],
   '1959': [
     { text: { es: 'La represa de Carraízo, río arriba, se terminó en 1954 y regula el caudal del Río Grande de Loíza.',
@@ -96,6 +108,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'La carretera PR-187 existe desde 1953.',
               en: 'Highway PR-187 has existed since 1953.' },
       sources: ['S30'] },
+    SHOWN_FASTER,
   ],
   '1975': [
     { text: { es: 'Cruzar en el ancón era el paseo familiar de fin de semana. Las familias traían calderos de comida, pasaban el día bajo los almendros y regresaban por la tarde.',
@@ -113,6 +126,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'En los años 60 la familia construyó la casa Cortijo junto a la estación. Hoy es la Casa Museo Cortijo.',
               en: 'In the 1960s the family built the Cortijo house next to the station. Today it is the Casa Museo Cortijo.' },
       sources: ['S4', 'S6'] },
+    SHOWN_FASTER,
   ],
   '1984': [
     { text: { es: 'Desde 1980 el ancón fue una barcaza de metal con planchas de acero, para 6 a 8 carros.',
@@ -133,6 +147,7 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'El río también daba pesca: una foto de la colección «El Ancón de Loíza» del Archivo Negro muestra a pescadores quitándole las escamas a un tiburón, y en los años 80 Tony Croatto fue fotografiado llevando una nasa de cocolías (jaibas azules) en el río.',
               en: 'The river also gave fish and crabs: a photo in Archivo Negro’s “El Ancón de Loíza” collection shows fishermen scaling a shark, and in the 1980s Tony Croatto was photographed carrying a cocolía (blue crab) trap in the river.' },
       sources: ['S4', 'S22'] },
+    SHOWN_FASTER,
   ],
   '1986': [
     { text: { es: 'El puente de la PR-187 sobre el río estaba en servicio en 1986 (algunas fuentes dicen 1985). El servicio regular del ancón terminó en 1986.',
@@ -173,5 +188,6 @@ export const FACTS: Record<EraId, Fact[]> = {
     { text: { es: 'En junio de 2026 hubo manatíes atrapados detrás de la boca del río, cerrada por la arena. El DRNA abrió un canal de unos ocho pies de ancho para que pudieran volver al mar.',
               en: 'In June 2026, manatees were trapped behind the river mouth after sand closed it. DRNA cut a channel about 8 feet wide so they could return to the sea.' },
       sources: ['S17', 'S18'] },
+    SHOWN_FASTER,
   ],
 };

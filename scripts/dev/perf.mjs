@@ -6,7 +6,7 @@ import { chromium } from '@playwright/test';
 
 const [query = '', secs = '10', dpr = '2'] = process.argv.slice(2);
 const base = process.env.BASE ?? 'http://localhost:4173/ancon-de-loiza/';
-const browser = await chromium.launch({ args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(dpr) });
 if (process.env.SOUND === '1') await page.addInitScript(() => { try { localStorage.setItem('ancon.sound', '1'); } catch {} });
 await page.goto(`${base}${query}${query.includes('?') ? '&' : '?'}perf=1`);

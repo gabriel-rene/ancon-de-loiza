@@ -3,10 +3,12 @@ import { clamp01, smooth, smoothIntegral as S } from './ease';
 export type CrossingPhase = 'load' | 'castOff' | 'cross' | 'dock' | 'unload';
 export const PHASES: readonly CrossingPhase[] = ['load', 'castOff', 'cross', 'dock', 'unload'];
 export type CrossingTimings = Record<CrossingPhase, number>;
-/** Seconds per phase at 1× (spec §13: ≈ 3 min per crossing). */
-export const CROSSING_TIMINGS: CrossingTimings = { load: 20, castOff: 8, cross: 126, dock: 10, unload: 16 };
+/** Seconds per phase at 1× (Look §12: ≈ 1 min on the water, 96 s per leg at 1×; shown faster than the real crossing). */
+export const CROSSING_TIMINGS: CrossingTimings = { load: 20, castOff: 6, cross: 46, dock: 8, unload: 16 };
 /** Smooth acceleration / deceleration ramps (s) of the moving part (castOff + cross + dock). */
-export const RAMP_UP = 18, RAMP_DOWN = 20;
+export const RAMP_UP = 12, RAMP_DOWN = 14;
+/** Seconds over which the crew's effort builds at cast-off (must not exceed castOff). */
+export const EFFORT_RAMP = 2.8;
 /** Default crossing clock at page load: 8 s before cast-off, so the first thing seen is the ferry leaving. */
 export const defaultCrossingStart = (T: CrossingTimings) => T.load - 8;
 export const DEFAULT_CROSSING_START = defaultCrossingStart(CROSSING_TIMINGS);
@@ -68,7 +70,8 @@ export function crossingState(clock: number, out: CrossingState, T: CrossingTimi
   const u = out.phaseT;
   switch (out.phase) {
     case 'load': case 'unload': out.slack = 1; out.effort = 0; break;
-    case 'castOff': out.slack = 1 - smooth(u); out.effort = smooth(clamp01(u / 0.35)); break;
+    // The crew takes the strain over EFFORT_RAMP s whatever castOff lasts (2.8 s: the old 0.35 × 8 s; Look §12).
+    case 'castOff': out.slack = 1 - smooth(u); out.effort = smooth(clamp01((u * T.castOff) / EFFORT_RAMP)); break;
     case 'cross': out.slack = 0; out.effort = 1 - 0.4 * smooth(clamp01((u - 0.7) / 0.3)); break;
     case 'dock': out.slack = smooth(u); out.effort = 0.6 * (1 - u); break;
   }

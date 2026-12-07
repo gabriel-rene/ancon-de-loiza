@@ -4,10 +4,11 @@ import { ERA_IDS } from './eras';
 import { FACTS } from './facts';
 import { SOURCES } from './sources';
 
-test('every era has 3–6 facts (2024 up to 9: the memory chapter carries the museum, the memorial and the news)', () => {
+test('every era has 3–6 facts (2024 up to 9: the memory chapter carries the museum, the memorial and the news), plus the shown-faster line', () => {
   for (const id of ERA_IDS) {
-    expect(FACTS[id].length, id).toBeGreaterThanOrEqual(3);
-    expect(FACTS[id].length, id).toBeLessThanOrEqual(id === '2024' ? 9 : 6);
+    const extra = id === '1986' ? 0 : 1;   // Look §12 (P5): the trip is shown faster; 1986 is moored
+    expect(FACTS[id].length, id).toBeGreaterThanOrEqual(3 + extra);
+    expect(FACTS[id].length, id).toBeLessThanOrEqual((id === '2024' ? 9 : 6) + extra);
   }
 });
 test('every fact has Spanish and English text', () => {
@@ -53,4 +54,11 @@ test('story chapter facts (spec §6.4, §7.6)', () => {
   expect(FACTS['2024'].some((f) => f.sources.includes('S5') && /700,100/.test(f.text.en))).toBe(true);
   expect(has('1821', '1775', 'S3')).toBe(true);
   expect(has('1821', '1791', 'S3')).toBe(true);
+});
+test('the shown-faster disclosure is the last fact of every era but 1986 (moored), with no sources', () => {
+  for (const id of ERA_IDS) {
+    const last = FACTS[id][FACTS[id].length - 1], is = last.text.en.startsWith('The trip is shown faster than it was.');
+    expect(is, id).toBe(id !== '1986');
+    if (is) { expect(last.sources).toEqual([]); expect(last.inferred).toBe(true); expect(last.text.es).toMatch(/^El viaje se muestra más rápido/); }
+  }
 });

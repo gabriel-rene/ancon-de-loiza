@@ -16,10 +16,12 @@ import { BANK_HALF, BANK_STEP, bankAt, bankValid, type BankLine, type FaunaSite,
  * from the farther home lands nearer the pad) and all of a landing's birds walk back over the same window
  * (`walkAt` s after dock start to `walkEnd` s before the next one), so they keep their order. Every landing spot is
  * ≥ `gap` m from every other bird's home (with its idle step) and landing spot.
+ * The idle cycle is 22 s (was 20): with the 96 s leg, 20 s put the 1975 birds mid idle step (2.4 m off home where the
+ * bank bends) at the next dock, so they did not read as home (Look Task 1; L).
  */
 export const WADE = {
   homeU: [10, 22] as [number, number], extraU: [22, 30] as [number, number], flee: [30, 60] as [number, number], landMax: 30,
-  flyV: 5, flyRamp: 0.8, flyH: 5.5, flyRise: 1.6, stagger: 0.45, cycle: 20, step: 1.5, flapHz: 2.4,
+  flyV: 5, flyRamp: 0.8, flyH: 5.5, flyRise: 1.6, stagger: 0.45, cycle: 22, step: 1.5, flapHz: 2.4,
   gap: 2, flyLane: 2, shiftIn: 8, walkLane: 2, laneRamp: 6, walkAt: 16, walkEnd: 40, turn: 1, liftTurn: 0.6,
 };
 export type WaderKind = 'great' | 'snowy' | 'blue' | 'tri';

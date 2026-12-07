@@ -138,9 +138,9 @@ test('water floor: the camera never goes below the water surface + waterClear (m
   try {
     RIDE.up = -3;   // a view that would sit under the water
     const rig = new RideRig(), pos = new THREE.Vector3(), tgt = new THREE.Vector3();
-    for (let i = 0; i < 120; i++) rig.frame(poseAt2(90 + i / 60), ctx, rig.eye, rig.pivot, false, 1 / 60);
+    for (let i = 0; i < 120; i++) rig.frame(poseAt2(MID + i / 60), ctx, rig.eye, rig.pivot, false, 1 / 60);
     expect(rig.eye.y).toBeCloseTo(WATER_Y + RIDE_ORBIT.waterClear, 9);
-    rideView(poseAt2(90 + 119 / 60), layout, rideYaw(90, false), pos, tgt);
+    rideView(poseAt2(MID + 119 / 60), layout, rideYaw(MID, false), pos, tgt);
     expect(rig.pos.distanceTo(pos)).toBeLessThan(1e-9);   // the unclamped state is untouched
   } finally { RIDE.up = up; }
 });

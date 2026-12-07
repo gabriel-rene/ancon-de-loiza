@@ -9,7 +9,7 @@ import { chromium } from '@playwright/test';
 const [extra = '', cycles = '3'] = process.argv.slice(2);
 const base = process.env.BASE ?? 'http://localhost:5173/ancon-de-loiza/';
 const ERAS = ['1821', '1840', '1900', '1925', '1935', '1959', '1975', '1984', '1986', '2024'];
-const browser = await chromium.launch({ args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await page.addInitScript(() => {
   const live = (window.__GL_LIVE__ = { texture: 0, buffer: 0, framebuffer: 0, renderbuffer: 0, program: 0, vertexArray: 0 });

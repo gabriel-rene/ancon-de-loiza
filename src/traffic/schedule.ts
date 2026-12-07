@@ -93,9 +93,12 @@ export function planLeg(env: DockEnv, leg: number): LegPlan {
     lastOf[key] = s; out.push(s);
   }
   // Spawn SPAWN_AFTER s after the previous leg's cast-off, or earlier if the last mover would otherwise reach its place
-  // in line after the deadline (QUEUE_MARGIN s before the ferry docks). The shift only ever moves spawns earlier.
+  // in line after the deadline (QUEUE_MARGIN s before the ferry docks). The shift only ever moves spawns earlier, but
+  // never before the previous leg starts (Look R6: this bank is idle while the ferry loads on the other; TrafficSet
+  // draws legs n − 1 … n + 1). With 60 s on the water an ox cart (≈ 95 s up the road) then has less margin (1840–1925).
   const first = -Lg + T.load + T.castOff + SPAWN_AFTER, due = -T.unload - T.dock - QUEUE_MARGIN;
-  const shift = Math.min(first, due - Math.max(...out.map((s) => s.spawn.t0 + tripDuration(s.spawn))));
+  const shift = Math.max(-Lg - Math.min(...out.map((s) => s.spawn.t0)),
+    Math.min(first, due - Math.max(...out.map((s) => s.spawn.t0 + tripDuration(s.spawn)))));
   for (const s of out) s.spawn.t0 += shift;
   // Boarding, BOARD_STAGGER apart in boarding order.
   const start = helmAshore ? ASHORE_START : BOARD_START;

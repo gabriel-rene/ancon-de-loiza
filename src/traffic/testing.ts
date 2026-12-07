@@ -43,3 +43,15 @@ export function discInObb(x: number, z: number, r: number, b: OBB): boolean {
 }
 /** World height of deck-local (x, deck, z) under `pose`. */
 export const deckHeight = (env: DockEnv, pose: VesselPose, x: number, z: number) => new THREE.Vector3(x, env.layout.deckY, z).applyMatrix4(pose.matrix).y;
+
+/**
+ * Look Task 1 baseline (before any model changed): per era, the worst number of visible meshes (`visible && count > 0`)
+ * in the TrafficSet group and in the crew's FigureBatch (poles aside), sampled every 0.5 s over legs 2–3 on the 512
+ * placement fields, at the timings of that day (144 s on the water). Later tasks check that draw calls do not rise.
+ */
+export const DRAWS_BEFORE: Record<string, { traffic: number; people: number }> = {
+  '1821': { traffic: 3, people: 16 }, '1840': { traffic: 8, people: 15 }, '1900': { traffic: 5, people: 17 },
+  '1925': { traffic: 10, people: 16 }, '1935': { traffic: 5, people: 16 }, '1959': { traffic: 9, people: 16 },
+  '1975': { traffic: 13, people: 17 }, '1984': { traffic: 10, people: 16 }, '1986': { traffic: 0, people: 0 },
+  '2024': { traffic: 0, people: 16 },
+};
