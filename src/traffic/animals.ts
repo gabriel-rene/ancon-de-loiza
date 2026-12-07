@@ -58,26 +58,39 @@ function smoothRows(keys: number[][], per: number): number[][] {
 /** Knee and hock weight: three parts linear, one part smoothstep (a gentler middle than smoothstep alone, so the outside of a bent joint stretches less). */
 const ramp = (t: number) => { const x = Math.min(1, Math.max(0, t)); return 0.75 * x + 0.25 * x * x * (3 - 2 * x); };
 const smooth01 = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
-/** n points of a section |x/w|^e + |y/h|^e = 1 whose half width shrinks toward the top by k (k < 0: toward the bottom), counter-clockwise from +x. */
-function section(w: number, top: number, bot: number, k: number, e: number, n: number): [number, number][] {
-  const out: [number, number][] = [], p = 2 / e;
+/**
+ * n points of a section |x/w|^e + |y/h|^e = 1 whose half width shrinks toward the top by k (k < 0: toward the bottom),
+ * counter-clockwise from +x. The lower half uses exponent `eb` (default e): a fuller, broader belly where it is larger.
+ */
+function section(w: number, top: number, bot: number, k: number, e: number, n: number, eb = e): [number, number][] {
+  const out: [number, number][] = [];
   for (let j = 0; j < n; j++) {
-    const a = (2 * Math.PI * j) / n, c = Math.cos(a), s = Math.sin(a);
+    const a = (2 * Math.PI * j) / n, c = Math.cos(a), s = Math.sin(a), p = 2 / (s < 0 ? eb : e);
     out.push([w * (1 - k * s) * Math.sign(c) * Math.abs(c) ** p, (s >= 0 ? top : bot) * Math.sign(s) * Math.abs(s) ** p]);
   }
   return out;
 }
 
 /**
- * Body and neck: vertical slices x = const from the buttock to the throat (keys [x, top, bottom, half width, k, e], the
- * top and bottom lines of the side view). Ring axes: u = −Z, v = +Y, so u × v = +X runs along the loft.
+ * Body and neck: vertical slices x = const from the buttock to the throat (keys [x, top, bottom, half width, k, e, eb?],
+ * the top and bottom lines of the side view). Ring axes: u = −Z, v = +Y, so u × v = +X runs along the loft.
+ * `bottom(x)`: the underside's height at x, so the legs can leave the barrel cleanly.
  */
-function trunk(keys: number[][], n: number): THREE.BufferGeometry {
-  const rings: Ring[] = smoothRows(keys, 2).map(([x, top, bot, w, k, e]) => {
+function trunk(keys: number[][], n: number) {
+  const rows = smoothRows(keys.map((k) => (k.length > 6 ? k : [...k, k[5]])), 2);
+  const rings: Ring[] = rows.map(([x, top, bot, w, k, e, eb]) => {
     const cy = (top + bot) / 2, h = (top - bot) / 2;
-    return { pts: section(w, h, h, k, e, n).map(([u, v]): P3 => [x, cy + v, -u]) };
+    return { pts: section(w, h, h, k, e, n, eb).map(([u, v]): P3 => [x, cy + v, -u]) };
   });
-  return loft(rings, { capStart: 'point', capEnd: 'point' });
+  /** The barrel's underside at x (+Infinity outside it). */
+  const bottom = (x: number) => {
+    if (x <= rows[0][0] || x >= rows[rows.length - 1][0]) return Infinity;
+    let i = 0;
+    while (rows[i + 1][0] < x) i++;
+    const f = (x - rows[i][0]) / (rows[i + 1][0] - rows[i][0]);
+    return rows[i][2] + f * (rows[i + 1][2] - rows[i][2]);
+  };
+  return { g: loft(rings, { capStart: 'point', capEnd: 'point' }), bottom };
 }
 
 /**
@@ -120,12 +133,13 @@ const blob = (c: P3, rx: number, ry: number, rz: number) =>
  */
 type LegRing = [number, number, number, number, number?];
 /** `inset`: the whole leg is modelled this far inside its bone line (the legs swing about Z, so the bend is the same): a stance under the body, not at its edge. */
-interface LegShape { fore: LegRing[]; hind: LegRing[]; bodyTop: number; bodyBot: number; cloven: boolean; inset: number }
+interface LegShape { fore: LegRing[]; hind: LegRing[]; bodyTop: number; cloven: boolean; inset: number }
 
 /**
  * Legs (keys from the top, inside the body, to the sole at y = 0). Knee (fore) and hock (hind) sit at the upper / lower
- * bone joint with a blend band of ±12 % of the upper segment; between bodyTop and bodyBot the leg's top blends from the
- * body bone into the upper leg, so the shoulder and thigh stay on the body while the leg swings. Below the hoof line
+ * bone joint with a blend band of ±12 % of the upper segment; from bodyTop down to just below the belly the leg's top
+ * blends from the body bone into the upper leg, so the shoulder and thigh stay on the body while the leg swings. The
+ * rings inside the body are slim (they only carry the blend); the leg's own section starts at the belly. Below the hoof line
  * (HOOF_Y of the lower segment) the colour is hoof. Proportions from period photos of criollo cattle and horses (L).
  */
 function legShape(sp: Species): LegShape {
@@ -135,47 +149,87 @@ function legShape(sp: Species): LegShape {
     const foot: LegRing[] = [[0.36, 0.047, 0.044, 0], [0.21, 0.049, 0.045, 0], [0.15, 0.057, 0.052, -0.004], [0.1, 0.051, 0.048, 0.006],
       [hoof + 0.003, 0.054, 0.05, 0.013], [hoof - 0.003, 0.056, 0.052, 0.014], [0.03, 0.062, 0.056, 0.019], [0, 0.066, 0.058, 0.023]];
     return {
-      bodyTop: 1.03, bodyBot: 0.72, cloven: true, inset: 0.035,
-      fore: [[1.06, 0.1, 0.06, 0, 0.09], [1.0, 0.11, 0.065, 0.005, 0.08], [0.92, 0.12, 0.075, 0.01, 0.06], [0.84, 0.115, 0.068, 0.012, 0.055], [0.75, 0.105, 0.07, 0.012, 0.03], [0.67, 0.088, 0.068, 0.008, 0.008],
+      bodyTop: 1.03, cloven: true, inset: 0.075,
+      fore: [[1.06, 0.045, 0.045, 0, 0.09], [1.0, 0.05, 0.05, 0, 0.08], [0.92, 0.06, 0.055, 0.004, 0.06], [0.84, 0.075, 0.06, 0.008, 0.05], [0.75, 0.1, 0.07, 0.01, 0.03], [0.67, 0.088, 0.068, 0.008, 0.008],
         ...band([[0.06, 0.055, -0.004], [0.061, 0.057, -0.007], [0.06, 0.057, -0.008], [0.056, 0.052, -0.006], [0.05, 0.046, -0.003]]), ...foot],
-      hind: [[1.06, 0.09, 0.07, 0.02, 0.1], [1.0, 0.1, 0.075, 0.015, 0.09], [0.92, 0.11, 0.085, 0.005, 0.065], [0.84, 0.11, 0.075, -0.005, 0.06], [0.75, 0.115, 0.075, -0.012, 0.03], [0.67, 0.095, 0.066, -0.018],
-        [0.625, 0.078, 0.056, -0.024], ...band([[0.056, 0.052, 0], [0.056, 0.05, 0.006], [0.055, 0.049, 0.007], [0.052, 0.047, 0.005], [0.049, 0.044, 0.003]]), ...foot],
+      hind: [[1.06, 0.045, 0.045, 0.02, 0.09], [1.0, 0.05, 0.05, 0.02, 0.08], [0.92, 0.058, 0.055, 0.02, 0.06], [0.84, 0.07, 0.065, 0.018, 0.05], [0.75, 0.092, 0.075, 0.012, 0.03], [0.67, 0.082, 0.066, 0.004],
+        [0.625, 0.07, 0.056, -0.002], ...band([[0.056, 0.052, 0], [0.056, 0.05, 0.006], [0.055, 0.049, 0.007], [0.052, 0.047, 0.005], [0.049, 0.044, 0.003]]), ...foot],
     };
   }
   const foot: LegRing[] = [[0.45, 0.034, 0.031, 0], [0.25, 0.035, 0.032, 0], [0.165, 0.047, 0.043, -0.004], [0.12, 0.042, 0.039, 0.002], [0.1, 0.038, 0.036, 0.01],
     [hoof + 0.003, 0.043, 0.041, 0.015], [hoof - 0.003, 0.046, 0.044, 0.016], [0.04, 0.055, 0.051, 0.02], [0, 0.06, 0.055, 0.023]];
   return {
-    bodyTop: 1.28, bodyBot: 0.88, cloven: false, inset: 0.03,
-    fore: [[1.31, 0.1, 0.06, 0, 0.08], [1.25, 0.11, 0.065, 0.005, 0.075], [1.14, 0.115, 0.07, 0.01, 0.06], [1.02, 0.11, 0.068, 0.012, 0.04], [0.93, 0.095, 0.068, 0.01, 0.015], [0.85, 0.074, 0.058, 0.006],
+    bodyTop: 1.28, cloven: false, inset: 0.055,
+    fore: [[1.31, 0.045, 0.045, -0.01, 0.07], [1.25, 0.05, 0.05, -0.01, 0.065], [1.14, 0.065, 0.06, -0.008, 0.055], [1.02, 0.092, 0.068, -0.004, 0.04], [0.93, 0.092, 0.068, 0.002, 0.015], [0.85, 0.074, 0.058, 0.006],
       ...band([[0.056, 0.048, 0.004], [0.058, 0.051, 0.007], [0.058, 0.052, 0.009], [0.05, 0.046, 0.006], [0.04, 0.037, 0.003]]), ...foot],
-    hind: [[1.31, 0.11, 0.07, 0, 0.09], [1.25, 0.12, 0.075, -0.005, 0.08], [1.14, 0.13, 0.085, -0.015, 0.055], [1.02, 0.13, 0.078, -0.022, 0.045], [0.93, 0.115, 0.072, -0.024, 0.02], [0.85, 0.088, 0.062, -0.024],
+    hind: [[1.31, 0.045, 0.045, 0.02, 0.08], [1.25, 0.055, 0.05, 0.015, 0.07], [1.14, 0.075, 0.07, 0.005, 0.05], [1.02, 0.11, 0.078, -0.01, 0.045], [0.93, 0.11, 0.072, -0.02, 0.02], [0.85, 0.088, 0.062, -0.024],
       [0.8, 0.07, 0.052, -0.026], ...band([[0.054, 0.046, -0.01], [0.056, 0.045, -0.008], [0.054, 0.044, -0.006], [0.046, 0.04, -0.004], [0.04, 0.035, -0.003]]), ...foot],
   };
 }
 
 const _v = new THREE.Vector3();
+/**
+ * EXIT: the body-to-leg blend runs on this far below where the leg leaves the barrel, so the leg's top does not swing
+ * rigidly out past the chest or the rump. HAM: share of the hind leg's back (fore leg's front) above the belly that
+ * stays with the body. FOLD: how much wider the leg's front and back flare into the belly.
+ */
+const EXIT = -0.04, HAM = 0.5, FOLD = 0.35;
+interface Barrel { bottom: (x: number) => number }
 interface Piece { g: THREE.BufferGeometry; skin: (p: THREE.Vector3, out: SkinVertex) => void }
 const onBody = (color: number | ((p: THREE.Vector3) => number)) => (p: THREE.Vector3, o: SkinVertex) => { o.color = typeof color === 'number' ? color : color(p); };
 
+/**
+ * The leg's keys with rings added close around the point where it leaves the barrel (`yb`, the underside over the leg),
+ * between `lo` and `hi`, so the leg's section changes gently there.
+ */
+function exitKeys(src: LegRing[], jx: number, body: Barrel, lo: number, hi: number): { keys: LegRing[]; yb: number } {
+  const at = (y: number): LegRing => {
+    let i = 0;
+    while (i < src.length - 2 && src[i + 1][0] > y) i++;
+    const a = src[i], c = src[i + 1], f = (a[0] - y) / (a[0] - c[0]);
+    return [y, a[1] + f * (c[1] - a[1]), a[2] + f * (c[2] - a[2]), a[3] + f * (c[3] - a[3]), (a[4] ?? 0) + f * ((c[4] ?? 0) - (a[4] ?? 0))];
+  };
+  const yb = body.bottom(jx + at(hi)[3]), keys = [...src];
+  for (const dy of [0.05, 0.022, -0.012, -0.04]) {
+    const y = yb + dy;
+    if (y > lo + 0.01 && y < hi - 0.01 && keys.every((r) => Math.abs(r[0] - y) > 0.02)) keys.push(at(y));
+  }
+  return { keys: keys.sort((a, c) => c[0] - a[0]), yb };
+}
+
 /** Leg i (legMatrices order) as a piece: rings around (joint x + offset, y, ±legZ), u = +X, v = +Z (u × v = −Y, down the leg). */
-function legPiece(sp: Species, i: number, shape: LegShape): Piece {
+function legPiece(sp: Species, i: number, shape: LegShape, body: Barrel): Piece {
   const A = ANATOMY[sp], fore = i < 2, side = i % 2 === 0 ? 1 : -1, jx = (fore ? A.shoulder : A.hip)[0], z = side * A.legZ;
   const K = A.shoulder[1] - A.upper, b = 0.12 * A.upper, hoof = A.lower * (1 + HOOF_Y), U = 1 + i, Lo = 5 + i, n = 10;
-  const rings: Ring[] = (fore ? shape.fore : shape.hind).map(([y, rx, rz, dx, inset = 0]) => ({
-    pts: Array.from({ length: n }, (_, j): P3 => {
-      const q = (2 * Math.PI * j) / n, notch = shape.cloven && j === 0 && y < hoof ? 0.8 : 1;   // the cleft between the two claws, at the toe
-      return [jx + dx + rx * notch * Math.cos(q), y, z - side * (shape.inset + inset) + rz * Math.sin(q)];
-    }),
+  const { keys, yb } = exitKeys(fore ? shape.fore : shape.hind, jx, body, K + b, shape.bodyTop);
+  const pts: P3[][] = keys.map(([y, rx, rz, dx, inset = 0]) => Array.from({ length: n }, (_, j): P3 => {
+    const q = (2 * Math.PI * j) / n, notch = shape.cloven && j === 0 && y < hoof ? 0.8 : 1;   // the cleft between the two claws, at the toe
+    // Front and back, the leg flares into the belly where it leaves it (a fold, not a corner), but only under the
+    // barrel: never in front of the chest or behind the buttock.
+    const cx = jx + dx, r0 = rx * notch * Math.cos(q) * (1 + FOLD * smooth01((y - yb + 0.04) / 0.08));
+    let t = 1;
+    while (y > yb - 0.04 && t > 0.2 && body.bottom(cx + r0 * t) > yb + 0.01) t -= 0.02;
+    const px = cx + r0 * t;
+    return [px, y, z - side * (shape.inset + inset) + rz * Math.sin(q)];
   }));
-  const { bodyTop, bodyBot } = shape;
+  // Above the belly no point of the leg stands further out from the midline than the leg does where it leaves the
+  // barrel: its sides run up into the barrel's rounded underside and stay inside it (the barrel only widens upward), so
+  // no plate, collar or knob of leg shows on the flank, at the shoulder or at the haunch, standing or swung.
+  const exit = keys.findIndex(([y]) => y <= yb), cap = pts[Math.max(0, exit)].map((p) => Math.abs(p[2]));
+  for (let r = exit - 1; r >= 0; r--) pts[r].forEach((p, j) => { cap[j] = Math.min(cap[j], Math.abs(p[2])); p[2] = Math.sign(p[2]) * cap[j]; });
+  const rings: Ring[] = pts.map((p) => ({ pts: p }));
+  const { bodyTop } = shape, bodyBot = Math.max(K + b + 0.02, yb + EXIT);
   return {
     g: loft(rings, { capStart: 'open', capEnd: 'flat' }),
     skin: (p, o) => {
       const y = p.y;
+      // Above the belly the back of a hind leg (the hamstring, running on from the buttock) and the front of a fore leg
+      // (the breast) keep partly to the body, so the leg's top does not push out behind the rump or before the chest.
+      const back = HAM * smooth01((fore ? p.x - jx : jx - p.x) / 0.09) * smooth01((y - yb) / 0.12);
       if (y >= bodyTop) { o.a = 0; o.b = 0; o.wB = 0; }
-      else if (y > bodyBot) { o.a = 0; o.b = U; o.wB = smooth01((bodyTop - y) / (bodyTop - bodyBot)); }
-      else if (y >= K + b - 1e-9) { o.a = U; o.b = U; o.wB = 0; }
-      else if (y > K - b + 1e-9) { o.a = U; o.b = Lo; o.wB = ramp((K + b - y) / (2 * b)); }
+      else if (y > bodyBot) { o.a = 0; o.b = U; o.wB = smooth01((bodyTop - y) / (bodyTop - bodyBot)) * (1 - back); }
+      else if (y >= K + b - 1e-5) { o.a = U; o.b = U; o.wB = 0; }   // 1e-5: positions arrive as float32
+      else if (y > K - b + 1e-5) { o.a = U; o.b = Lo; o.wB = ramp((K + b - y) / (2 * b)); }
       else { o.a = Lo; o.b = Lo; o.wB = 0; }
       o.color = y < hoof ? HOOF : COAT;
     },
@@ -189,9 +243,9 @@ function legPiece(sp: Species, i: number, shape: LegShape): Piece {
  */
 function oxPieces(): Piece[] {
   const body = trunk([
-    [-0.765, 1.3, 1.1, 0.03, 0, 2], [-0.755, 1.33, 0.92, 0.1, 0.1, 2.2], [-0.73, 1.35, 0.78, 0.165, 0.15, 2.3], [-0.68, 1.365, 0.7, 0.215, -0.05, 2.4], [-0.56, 1.37, 0.67, 0.26, -0.15, 2.4],
-    [-0.35, 1.36, 0.71, 0.28, 0.05, 2.3], [-0.1, 1.35, 0.64, 0.3, 0.0, 2.2], [0.15, 1.37, 0.63, 0.3, 0.0, 2.2], [0.38, 1.44, 0.66, 0.28, 0.0, 2.3],
-    [0.52, 1.47, 0.66, 0.25, -0.1, 2.3], [0.68, 1.37, 0.63, 0.22, -0.2, 2.3], [0.8, 1.28, 0.66, 0.17, -0.1, 2.1], [0.92, 1.22, 0.74, 0.145, -0.35, 2],
+    [-0.765, 1.3, 0.98, 0.03, 0, 2], [-0.755, 1.33, 0.75, 0.1, 0.1, 2.2, 2.6], [-0.73, 1.35, 0.67, 0.165, 0.1, 2.3, 3], [-0.68, 1.365, 0.67, 0.215, 0.05, 2.4, 5], [-0.56, 1.37, 0.655, 0.26, 0, 2.4, 5],
+    [-0.35, 1.36, 0.71, 0.28, 0.05, 2.3, 3], [-0.1, 1.35, 0.64, 0.3, 0.0, 2.2, 2.8], [0.15, 1.37, 0.63, 0.3, 0.0, 2.2, 2.8], [0.38, 1.44, 0.66, 0.28, 0.0, 2.3, 3],
+    [0.52, 1.47, 0.66, 0.25, 0.05, 2.3, 5], [0.68, 1.37, 0.63, 0.22, 0.05, 2.3, 5], [0.8, 1.28, 0.66, 0.17, -0.1, 2.1, 2.6], [0.92, 1.22, 0.74, 0.145, -0.35, 2],
     [1.02, 1.19, 0.85, 0.125, -0.35, 2], [1.1, 1.18, 0.95, 0.1, -0.25, 2], [1.16, 1.16, 1.03, 0.05, 0, 2],
   ], 20);
   const h = head([1.12, 1.13], [1.545, 0.87], [
@@ -200,7 +254,7 @@ function oxPieces(): Piece[] {
   ], 16);
   const muzzleFrom = new THREE.Vector3(...h.at(0.82, 0, 0));
   const pieces: Piece[] = [
-    { g: body, skin: onBody(COAT) },
+    { g: body.g, skin: onBody(COAT) },
     { g: h.g, skin: onBody((p) => (_v.subVectors(p, muzzleFrom).dot(h.d) > 0 ? MUZZLE : COAT)) },
   ];
   for (const s of [-1, 1]) {
@@ -217,16 +271,16 @@ function oxPieces(): Piece[] {
     [[0.03, 0.03], [0.026, 0.026], [0.022, 0.022], [0.018, 0.018], [0.018, 0.018], [0.038, 0.034], [0.04, 0.036], [0, 0]], [0, 0, 1], 6),
   skin: onBody((p) => (p.y < 0.6 ? MANE : COAT)) });                                                                                  // tail and its switch
   const shape = legShape('ox');
-  for (let i = 0; i < 4; i++) pieces.push(legPiece('ox', i, shape));
+  for (let i = 0; i < 4; i++) pieces.push(legPiece('ox', i, shape, body));
   return pieces;
 }
 
 /** Horse (small criollo, L): a lighter barrel, a long neck rising to the poll with a mane, a long head at about 40°, upright ears, a full tail. */
 function horsePieces(): Piece[] {
   const crest: number[][] = [
-    [-0.87, 1.38, 1.18, 0.03, 0, 2], [-0.855, 1.43, 1.04, 0.11, 0.15, 2.2], [-0.8, 1.46, 0.97, 0.18, 0.2, 2.3], [-0.66, 1.47, 0.95, 0.225, 0.2, 2.3],
-    [-0.42, 1.45, 0.93, 0.25, 0.2, 2.2], [-0.15, 1.41, 0.87, 0.265, 0.15, 2.15], [0.12, 1.42, 0.85, 0.265, 0.15, 2.15], [0.35, 1.5, 0.86, 0.245, 0.1, 2.2],
-    [0.55, 1.57, 0.92, 0.215, -0.05, 2.2], [0.72, 1.67, 1.08, 0.17, 0.35, 2.1], [0.84, 1.76, 1.27, 0.125, 0.35, 2], [0.94, 1.83, 1.46, 0.105, 0.35, 2],
+    [-0.87, 1.38, 1.18, 0.03, 0, 2], [-0.855, 1.43, 1.04, 0.11, 0.15, 2.2, 2.6], [-0.8, 1.46, 0.94, 0.18, 0.15, 2.3, 3], [-0.66, 1.47, 0.9, 0.225, 0.15, 2.3, 5],
+    [-0.42, 1.45, 0.93, 0.25, 0.2, 2.2, 3], [-0.15, 1.41, 0.87, 0.265, 0.15, 2.15, 2.8], [0.12, 1.42, 0.85, 0.265, 0.15, 2.15, 2.8], [0.35, 1.5, 0.86, 0.245, 0.15, 2.2, 3],
+    [0.55, 1.57, 0.89, 0.215, 0.1, 2.2, 5], [0.72, 1.67, 1.0, 0.17, 0.2, 2.1, 2.6], [0.84, 1.76, 1.22, 0.125, 0.35, 2], [0.94, 1.83, 1.46, 0.105, 0.35, 2],
     [1.02, 1.88, 1.6, 0.09, 0.3, 2], [1.09, 1.89, 1.7, 0.06, 0.2, 2], [1.12, 1.87, 1.76, 0.03, 0, 2],
   ];
   const body = trunk(crest, 18);
@@ -236,7 +290,7 @@ function horsePieces(): Piece[] {
   ], 16);
   const muzzleFrom = new THREE.Vector3(...h.at(0.8, 0, 0));
   const pieces: Piece[] = [
-    { g: body, skin: onBody(COAT) },
+    { g: body.g, skin: onBody(COAT) },
     { g: h.g, skin: onBody((p) => (_v.subVectors(p, muzzleFrom).dot(h.d) > 0 ? MUZZLE : COAT)) },
   ];
   for (const s of [-1, 1]) {
@@ -254,7 +308,7 @@ function horsePieces(): Piece[] {
   pieces.push({ g: tube([[-0.84, 1.42, 0], [-0.92, 1.35, 0], [-0.96, 1.2, 0], [-0.97, 1.0, 0], [-0.96, 0.82, 0], [-0.95, 0.72, 0]],
     [[0.04, 0.04], [0.05, 0.045], [0.07, 0.05], [0.075, 0.05], [0.06, 0.04], [0, 0]], [0, 0, 1], 8), skin: onBody(MANE) });                  // tail
   const shape = legShape('horse');
-  for (let i = 0; i < 4; i++) pieces.push(legPiece('horse', i, shape));
+  for (let i = 0; i < 4; i++) pieces.push(legPiece('horse', i, shape, body));
   return pieces;
 }
 

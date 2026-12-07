@@ -109,6 +109,31 @@ describe('animals', () => {
       expect(splitNormalShare(rest), sp).toBeLessThan(0.15);
     }
   });
+  test('the legs leave the barrel underneath: above the belly no leg stands wider than where it leaves it, standing or walking (no plate on the flank)', () => {
+    for (const sp of SPECIES) {
+      const g = geo[sp], sb = g.getAttribute('skinBones'), R = posed(g, animalRest(sp)), n = sb.count;
+      const body: number[] = [];   // coat vertices on the body bone alone
+      for (let i = 0; i < n; i++) if (sb.getX(i) === 0 && sb.getY(i) === 0 && sb.getZ(i) === 0) body.push(i);
+      const low = new Map<number, number>();   // the barrel's rings (x) and their undersides
+      for (const i of body) { const x = Math.round(R[i * 3] * 1e3) / 1e3; low.set(x, Math.min(low.get(x) ?? Infinity, R[i * 3 + 1])); }
+      const ring = [...low.entries()].sort((p, q) => p[0] - q[0]);
+      const belly = (x: number) => {   // the underside at x, between rings; none outside the barrel
+        const k = ring.findIndex(([rx]) => rx >= x);
+        if (k <= 0) return Infinity;
+        const [x0, y0] = ring[k - 1], [x1, y1] = ring[k];
+        return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+      };
+      const leg = (i: number) => { const k = Math.max(sb.getX(i), sb.getY(i)); return k === 0 ? -1 : (k - 1) % 4; };
+      for (let l = 0; l < 4; l++) {
+        const A = ANATOMY[sp], jx = (l < 2 ? A.shoulder : A.hip)[0], yb = belly(jx), mine = [...Array(n).keys()].filter((i) => leg(i) === l);
+        const exit = Math.max(...mine.filter((i) => R[i * 3 + 1] <= yb && R[i * 3 + 1] > yb - 0.04).map((i) => Math.abs(R[i * 3 + 2])));
+        for (let d = -1; d < A.stride; d += A.stride / 12) {   // d < 0: standing
+          const P = d < 0 ? R : posed(g, row(sp, d, 1));
+          for (const i of mine) if (P[i * 3 + 1] > belly(P[i * 3]) + 0.005) expect(Math.abs(P[i * 3 + 2]), `${sp} leg ${l} d ${d.toFixed(2)}`).toBeLessThanOrEqual(exit + 0.002);
+        }
+      }
+    }
+  });
   test('over a full gait cycle no triangle edge grows past 1.5 × its rest length (knees and hocks bend, no spike)', () => {
     for (const sp of SPECIES) {
       const g = geo[sp], idx = g.index!, R = posed(g, animalRest(sp)), len = (P: Float32Array, a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
