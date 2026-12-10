@@ -16,7 +16,7 @@ export const PART_GEO: Record<PartName, GeoKind> = {
 /** Per-look alternates of a base geometry (flared trouser hems, bare feet); same slots as the base. */
 export const GEO_ALT: Partial<Record<GeoKind, GeoKind>> = { shin: 'shinFlare', foot: 'footBare' };
 /** Triangle budgets for one figure (every part, the largest alternate, hair and hat): crew / near people, and distant ones. */
-export const FIGURE_TRI_BUDGET_HI = 2500, FIGURE_TRI_BUDGET_LO = 720;
+export const FIGURE_TRI_BUDGET_HI = 6500, FIGURE_TRI_BUDGET_LO = 1000;
 
 /**
  * Keeps position + normal and adds `occlusion` (0 = open, 1 = fully occluded; the figure material darkens by

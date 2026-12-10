@@ -5,7 +5,6 @@ import { legDuration } from '../ancon/crossing';
 import { clampForRender, rideView, rideYaw } from '../ancon/rideCamera';
 import { tris } from '../ancon/testing';
 import { ERAS, type CarModel } from '../data/eras';
-import { FIGURE_TRI_BUDGET_HI } from '../people/geometry';
 import { isFar, LOD_BAND, LOD_NEAR } from '../shape/lod';
 import { createFigurePose, sitHipHeight, type PoseInput } from '../people/rig';
 import { buildCar, buildWheel, CAR_PARTS, CAR_TRIS, GLASS_TINT, mergeCarLo, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
@@ -25,12 +24,18 @@ vi.mock('./materials', async () => {
 const quietCrew = () => ({ setExtra() {}, hideExtra() {} } as unknown as CrewSet);
 /**
  * Worst triangles drawn at once from the Ride camera (cars, wheels, carts, animals, bicycles, plus the visible drivers and
- * attendants at FIGURE_TRI_BUDGET_HI), far cars `lo`. Spec 4c §7 asked for 80 000; with the deck load and the near bank
+ * attendants at FIGURE_TRIS_DRAWN), far cars `lo`. Spec 4c §7 asked for 80 000; with the deck load and the near bank
  * `hi` (Look §4) the measured worst is 1821 12 140, 1840 29 774, 1900 24 448, 1925 23 168 (skinned oxen and horse, Task 10), 1935 24 560, 1959 58 160,
  * 1975 88 558, 1984 128 308 (8 `hi` cars on the deck ≈ 78 300 with their wheels and bicycles, 20 people ≈ 50 000), 1986 and
  * 2024 0. The bound is that worst + about 5 %. Task 13 re-bases it when the people get their own near / far meshes.
  */
 const TRIS_RIDE = 135_000;
+/**
+ * What one figure drawn today costs at most: the 17 rigid parts' `hi` budget, as it stood before Task 12 raised
+ * FIGURE_TRI_BUDGET_HI for the skinned body (which nothing draws yet). Task 13 puts that body on screen and re-bases
+ * this count and TRIS_RIDE together.
+ */
+const FIGURE_TRIS_DRAWN = 2500;
 
 const eraModels = (set: TrafficSet) => set.group.children.filter((o) => o.name.endsWith(':lo')).length;
 const instancedOf = (set: TrafficSet) => set.group.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
@@ -73,7 +78,7 @@ describe('budget (spec 4c §7), measured on a real TrafficSet per era', () => {
       let worst = 0;
       if (meshes.length) for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
         set.update(poseFor(env, c), rideEye(env, c));
-        worst = Math.max(worst, meshes.reduce((n, m) => n + (m.visible ? m.count * tris(m.geometry) : 0), shown.size * FIGURE_TRI_BUDGET_HI));
+        worst = Math.max(worst, meshes.reduce((n, m) => n + (m.visible ? m.count * tris(m.geometry) : 0), shown.size * FIGURE_TRIS_DRAWN));
       }
       expect(worst, e.id).toBeLessThanOrEqual(TRIS_RIDE);
       set.dispose();
