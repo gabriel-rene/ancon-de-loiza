@@ -6,7 +6,7 @@ import type { P3 } from '../shape/rings';
 import { skinGeometry } from '../shape/skin';
 import type { Detail } from './geometry';
 import type { FigureLook } from './palettes';
-import { createFigurePose, PART_INDEX as B, restFigure } from './rig';
+import { createFigurePose, PART_INDEX as B, restFigure, SKIRT_LAP } from './rig';
 
 /**
  * The body: one skinned mesh per detail tier (Look §7), modelled on the rig's rest figure (height 1, build 1, standing
@@ -14,28 +14,30 @@ import { createFigurePose, PART_INDEX as B, restFigure } from './rig';
  * indexed loft with smooth normals; a hard edge exists only at a marked crease (a hem, the belt line, the collar's
  * edge, a hat's brim).
  *
- *  - Trunk: one loft from the crotch to the collar. The waist blends `hips` into `torso`. The shoulders are part of
- *    the trunk and reach over the tops of the arms, the seat reaches round the tops of the thighs: a limb's rounded
- *    top turns inside the trunk and is never seen (shoulders and hips are not blended).
+ *  - Trunk: one loft from the crotch to the collar. The waist blends `hips` into `torso`. Shoulders and hips are not
+ *    blended. The seat reaches round the tops of the thighs, whose rounded tops turn inside it and are never seen.
+ *    A shoulder is the arm's own top, a ball about the joint, half sunk in the trunk's end: the trunk ends inside
+ *    the ball and takes its normals there, and nothing of the trunk lies over the arm.
  *  - Arm, leg: one loft each, blended across the elbow / knee and into the hand / foot (± 12 % of the segment).
  *  - Head and neck: one loft on `head`; the base of the neck, inside the collar, blends into `torso`.
- *  - Shirt tail and skirt: open lofts on their own bones, their tops tucked into the trunk. The rig hides the one not
- *    worn (and the thighs under a skirt) with an all-zero matrix, and that skin collapses.
+ *  - Shirt tail and skirt: open lofts, their tops tucked into the trunk. The tail is on its own bone; the rig hides
+ *    it under a dress (and the thighs under a skirt, unless seated) with an all-zero matrix, and that skin
+ *    collapses. The skirt is on its bone below the knees' depth and blends to `hips` above; it is an optional piece.
  *  - Optional pieces (OPT): trouser legs below the knee (flared or straight hems, over a bare lower leg that is always
  *    there: a dress wears neither), shoes or bare feet, four hats and three kinds of hair on `head`.
  * Colour slots are the part indices, then hat and hair; a hem takes its garment's slot.
  */
 
 /** Optional-piece ids (bit i of the row's flags = piece i is worn). */
-export const OPT = { flare: 1, straight: 2, shoe: 3, bare: 4, straw: 5, fedora: 6, cap: 7, wrap: 8, crop: 9, close: 10, bun: 11 } as const;
+export const OPT = { flare: 1, straight: 2, shoe: 3, bare: 4, straw: 5, fedora: 6, cap: 7, wrap: 8, crop: 9, close: 10, bun: 11, skirt: 12 } as const;
 /** Colour slots of a row: 0–16 = PARTS order, 17 hat, 18 hair. */
 export const COLOR_SLOTS = 19;
 const HAT = 17, HAIR = 18;
 
-/** The row flags of a look: which optional pieces it wears. A dress wears no trouser hem (its lower legs are bare). */
+/** The row flags of a look: which optional pieces it wears. A dress wears its skirt and no trouser hem (its lower legs are bare). */
 export function wornPieces(look: Pick<FigureLook, 'dress' | 'flare' | 'barefoot' | 'hat' | 'hair'>): number {
   let m = 1 << (look.barefoot ? OPT.bare : OPT.shoe);
-  if (!look.dress) m |= 1 << (look.flare ? OPT.flare : OPT.straight);
+  m |= 1 << (look.dress ? OPT.skirt : look.flare ? OPT.flare : OPT.straight);
   if (look.hat !== 'none') m |= 1 << OPT[look.hat];
   if (look.hair !== 'none') m |= 1 << OPT[look.hair];
   return m;
@@ -50,9 +52,9 @@ interface Vert { a: number; b: number; w: number; color: number; ao: number }
 /**
  * One ring of a piece. `split` doubles the ring: 'crease' breaks the normal there (a hem's edge), 'color' keeps it
  * smooth (a sharp colour boundary); `v2` is what the second copy (the side toward the next ring) carries. `ao` adds
- * occlusion by position.
+ * occlusion by position; `shade` may turn a vertex's normal (given its place and the normal the faces gave it).
  */
-interface Station { pts: P3[]; v: Vert; split?: 'crease' | 'color'; v2?: Vert; ao?: (p: P3) => number }
+interface Station { pts: P3[]; v: Vert; split?: 'crease' | 'color'; v2?: Vert; ao?: (p: P3) => number; shade?: (p: P3, n: P3) => P3 }
 interface Piece { g: THREE.BufferGeometry; verts: Vert[]; opt: number }
 
 const on = (bone: number, ao = 0, color = bone): Vert => ({ a: bone, b: bone, w: 0, color, ao });
@@ -107,6 +109,8 @@ function tube(st: Station[], o: { start?: P3; end?: P3; opt?: number; keep?: [nu
   for (let i = 0; i < pos.count; i++) {
     const l = Math.hypot(acc[i * 3], acc[i * 3 + 1], acc[i * 3 + 2]);
     if (l > 0) nor.setXYZ(i, acc[i * 3] / l, acc[i * 3 + 1] / l, acc[i * 3 + 2] / l); else nor.setXYZ(i, 0, 1, 0);
+    const shade = st[ring[i]].shade;
+    if (shade) nor.setXYZ(i, ...shade([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], [nor.getX(i), nor.getY(i), nor.getZ(i)]));
   }
   if (o.keep) {
     const [k0, k1] = o.keep, idx: number[] = [];
@@ -204,51 +208,43 @@ const BAND = 0.12;
 const BELT_Y = 0.5385, WAIST_Y = 0.607;
 // Trunk sections, bottom to top: [y, half width, depth in front, behind, exponent, lo]. The seat holds the tops of the
 // thighs (hip joints ± 0.055, 0.53) and no more: a skirt's top has to cover it (the old hips part was as slim). The
-// shoulders (y 0.76 – 0.83) reach out over the tops of the arms (joints ± 0.108, 0.795), stand a few mm proud of them
-// and turn under at a lip (LIP): the sleeve opening the arm leaves by. (The arm turns about its joint 0.038 above the
-// lip, so swung 25° or more it comes a few mm through the shoulder's end there: a lip nearer the joint or an end squarer
-// in plan lessens that but reads as a yoke across the chest; both were tried.) The rows under the lip take their points from
-// the lip's, drawn in beyond x0 to their own width, so the mesh runs straight down the chest and only the shoulder's
-// end steps. Across the chest the lip's section eases into CHEST, which is as full in front as the shoulders: a chest
-// that fell away under them drew a dark line from sleeve to sleeve. The lip stays smooth (a crease read as a yoke).
-// Above, the shoulders slope up to the collar. Widths and depths start from the old torso part (L).
+// trunk ends at each side inside the ball of the shoulder (the arm's own top: a sphere SHOULDER_R about the joint
+// ± 0.108, 0.795, see `arm`): the line from the collar runs out to the ball's top (within 3 mm) and dives into it there, and the chest
+// meets it from in front and behind, so the two skins cross steeply, in a groove like a sleeve's seam. Nothing of the
+// trunk lies over the arm: a shoulder end that reached over it (a lip the arm left by) let the arm through as teeth
+// once it swung 25° or more. Widths and depths start from the old torso part (L).
 const SEAT = [
   [0.459, 0.036, 0.027, 0.030, 2.0, 0], [0.484, 0.090, 0.044, 0.047, 2.5, 0], [0.506, 0.098, 0.046, 0.050, 2.6, 1], [0.536, 0.098, 0.048, 0.050, 2.5, 0],
 ];
-// A row with seven numbers is a row under the sleeve lip: [y, half width, depths, exponent, x0, lo].
-const LIP = [0.757, 0.1455, 0.0711, 0.0587, 2.3, 1], CHEST = [0.705, 0.0895, 0.0685, 0.0560, 3, 1];
 const SHIRT = [
   [0.553, 0.1065, 0.0700, 0.0660, 2.5, 0], [0.572, 0.1000, 0.0660, 0.0610, 2.45, 0], [WAIST_Y, 0.0885, 0.0580, 0.0520, 2.35, 1],
-  CHEST, [0.728, 0.0930, 0.0695, 0.0570, 2.4, 0.07, 0], [0.741, 0.0990, 0.0705, 0.0578, 2.35, 0.075, 0],
-  [0.752, 0.1060, 0.0709, 0.0585, 2.25, 0.08, 0], LIP, [0.773, 0.1440, 0.0710, 0.0590, 2.2, 0],
-  [0.793, 0.1405, 0.0680, 0.0580, 2.05, 1], [0.806, 0.1335, 0.0640, 0.0570, 1.9, 0], [0.816, 0.1220, 0.0600, 0.0550, 1.9, 0],
-  [0.825, 0.1060, 0.0550, 0.0520, 1.9, 1], [0.833, 0.0880, 0.0500, 0.0490, 2, 0], [0.842, 0.0640, 0.0435, 0.0448, 2, 0],
+  [0.705, 0.0895, 0.0685, 0.0560, 3, 1], [0.752, 0.0960, 0.0705, 0.0580, 2.7, 0], [0.786, 0.1040, 0.0700, 0.0590, 2.4, 1],
+  [0.808, 0.1080, 0.0660, 0.0580, 2.2, 0], [0.8195, 0.1020, 0.0600, 0.0550, 2, -1], [0.8236, 0.1060, 0.0610, 0.0555, 2, 0], [0.8306, 0.0990, 0.0575, 0.0535, 2, 0],
+  [0.836, 0.0820, 0.0510, 0.0495, 2, 0], [0.842, 0.0640, 0.0435, 0.0448, 2, 0],
 ];
-/** Occlusion on the trunk: the armpit under the shoulder, and the crotch. */
-const trunkAo = (p: P3) => 0.35 * smooth(0.082, 0.098, Math.abs(p[0])) * smooth(0.7, 0.728, p[1]) * smooth(0.7585, 0.7565, p[1]) + 0.3 * smooth(0.5, 0.46, p[1]);
+/** Occlusion on the trunk: its side under the arm, and the crotch. */
+const trunkAo = (p: P3) => 0.3 * smooth(0.078, 0.095, Math.abs(p[0])) * smooth(0.69, 0.72, p[1]) * smooth(0.775, 0.755, p[1]) + 0.3 * smooth(0.5, 0.46, p[1]);
+/**
+ * Where the trunk's skin runs into the ball of a shoulder it takes the ball's normals (those of a sphere about the
+ * joint), fading out over 12 mm outside it: lit alike on both sides of the seam, the two read as one shoulder and the
+ * groove between them as no more than a sleeve's seam.
+ */
+const trunkShade = (p: P3, n: P3): P3 => {
+  const d = [Math.abs(p[0]) - SHOULDER[0], p[1] - SHOULDER[1], p[2]], l = Math.hypot(d[0], d[1], d[2]), k = smooth(SHOULDER_R + 0.012, SHOULDER_R + 0.002, l);
+  if (k === 0 || l === 0) return n;
+  const m = [lerp(n[0], (Math.sign(p[0]) * d[0]) / l, k), lerp(n[1], d[1] / l, k), lerp(n[2], d[2] / l, k)], ml = Math.hypot(m[0], m[1], m[2]);
+  return [m[0] / ml, m[1] / ml, m[2] / ml];
+};
 
 function trunk(hi: boolean): Piece {
   const n = hi ? 18 : 8, T = B.torso, H = B.hips;
   const ring = (r: number[]) => section([0, r[0], 0], r[1], r[2], r[3], r[4], n, true);
-  const depth = (q: number[], x: number, front: boolean) => (front ? q[2] : q[3]) * (1 - Math.min(1, x / q[1]) ** q[4]) ** (1 / q[4]);
-  /** A row under the lip. */
-  const under = (r: number[]): P3[] => {
-    const [y, w, zf, zb, e, x0] = r, t = ((LIP[0] - y) / (LIP[0] - CHEST[0])) ** 1.4, own = [y, w, zf, zb, e];
-    // across the chest: the lip's section easing into the chest's below; beyond x0: the row's own end, to scale
-    const chest = (x: number, front: boolean) => lerp(depth(LIP, x, front), depth(CHEST, x, front), t);
-    return ring([y, ...LIP.slice(1)]).map((p): P3 => {
-      const ax = Math.abs(p[0]), front = p[2] >= 0;
-      if (ax <= x0) return [p[0], y, Math.sign(p[2]) * chest(ax, front)];
-      const x = x0 + ((ax - x0) * (w - x0)) / (LIP[1] - x0);
-      return [Math.sign(p[0]) * x, y, (Math.sign(p[2]) * depth(own, x, front) * chest(x0, front)) / depth(own, x0, front)];
-    });
-  };
   const st: Station[] = rows(SEAT, hi).map((r) => ({ pts: ring(r), v: on(H), ao: trunkAo }));
   // The belt line: the shirt's lower edge stands proud of the waistband (a lip; `lo`: only the colour changes).
   if (hi) st.push({ pts: ring([BELT_Y, 0.1075, 0.0700, 0.0670, 2.5]), v: on(H, 0.45, T), split: 'crease', v2: on(H, 0.08, T) });
   else st.push({ pts: ring([BELT_Y, 0.104, 0.066, 0.064, 2.5]), v: on(H), split: 'color', v2: on(H, 0, T) });
   for (const r of rows(SHIRT, hi)) {
-    st.push({ pts: r.length === 7 ? under(r) : ring(r), v: mix(H, T, ramp((r[0] - BELT_Y) / (WAIST_Y - BELT_Y)), T), ao: trunkAo });
+    st.push({ pts: ring(r), v: mix(H, T, ramp((r[0] - BELT_Y) / (WAIST_Y - BELT_Y)), T), ao: trunkAo, shade: trunkShade });
   }
   if (hi) {
     // The collar: a low band round the neck, its edge turned in and down inside.
@@ -263,9 +259,8 @@ function trunk(hi: boolean): Piece {
  * Shirt tail: an open tube on `tail`, its top tucked up inside the trunk above the belt line (`lo`: it starts at the belt),
  * flaring to a hem with soft folds. The hem stands TAIL_HEM from the body line: the rig spreads the tail once a thigh
  * swings further than its own hem figure (TAIL_Z × the tail's radius = 0.093), and this thigh is 0.007 slimmer in front
- * than the rig's (0.043 against 0.05), so a hem that much closer still clears it, and hangs straighter. Seated, the rig spreads the tail about ten times
- * in z (rig.ts thighZ): it has the sides to keep its edges short then, and a section close to an ellipse (a squarer one
- * bunches its points at the sides).
+ * than the rig's (0.043 against 0.05), so a hem that much closer still clears it, and hangs straighter. Seated, the rig does not spread it: the tail stays
+ * round the hips and the thighs come out through its front.
  */
 const TAIL_HEM = 0.086, LO_TAIL_Z = 0.072;
 function tail(hi: boolean): Piece {
@@ -286,27 +281,36 @@ function tail(hi: boolean): Piece {
 }
 
 /**
- * Skirt: an open cone on `skirt` with soft folds. From the hips down its radii at depth t (0 top … 1 hem), in hem radii,
- * are x 0.55 + 0.45 t and z that × (0.62 + 0.38 t), less the folds (− 4 % … + 10 %): the profile the rig fits round the legs
- * (rig.ts skirtX, skirtZ). Posed, the rig widens it about 1.3 × in x and 1 – 2.5 × in z, so its top is cut to cover the
- * seat at the least of those (a little fuller than the cone), and it closes inward there, inside the blouse: when the
- * stride spreads it, a waistband shows, not an open top.
+ * Skirt (optional piece OPT.skirt): an open cone with soft folds. Below the depth SKIRT_LAP (0 top … 1 hem) it is on
+ * `skirt` alone and has the profile the rig fits round the legs (rig.ts skirtX, skirtZ: in hem radii x 0.55 + 0.45 t
+ * and z that × (0.62 + 0.38 t), less the folds, − 4 % … + 10 %). Above, its skin blends toward `hips`, and its top, tucked
+ * up inside the blouse, is on `hips` alone: the rig widens the skirt bone about 1.3 × in x and 1 – 2.5 × in z with the
+ * stride, and a waist on that bone widened with it into a hoop. The top band is modelled as it hangs on a standing
+ * figure (the bone at SKIRT_STAND), so there it runs straight into the cone. Seated, the rig takes the bone to the
+ * knees: the band then lies from the waist along the thighs, which a seated dress wears, as the cloth over the lap.
+ * (As an optional piece the skirt collapses whole on a figure in trousers: skin blended to a dead bone would follow the
+ * live one.)
  */
+const SKIRT_STAND = [1.28, 1.06];
 function skirt(hi: boolean): Piece {
   const n = hi ? 20 : 14, S = B.skirt, y0 = REST[S * 16 + 13], R = REST[S * 16], len = REST[S * 16 + 5];
-  const cone = (t: number) => [t, 0.55 + 0.45 * t, (0.55 + 0.45 * t) * (0.62 + 0.38 * t)];
-  // [depth t, x radius, z radius (both in hem radii)]
-  const table = hi
-    ? [[-0.014, 0.3, 0.15], [-0.006, 0.6, 0.38], [0.08, 0.63, 0.425], [0.22, 0.655, 0.465], ...[0.38, 0.58, 0.8, 1].map(cone)]
-    : [[-0.02, 0.6, 0.4], ...[0.36, 0.72, 1].map(cone)];
-  const ring = ([t, x, z]: number[], k = 1) => section([0, y0 - t * len, 0], R * x * k, R * z * k, R * z * k, 2, n, false, 0, hi ? (th) => 1 + (0.03 + 0.07 * Math.sin(5 * th)) * clamp01(t) : undefined);
+  const cone = (t: number) => [0.55 + 0.45 * t, (0.55 + 0.45 * t) * (0.62 + 0.38 * t)];
+  const weight = (t: number) => clamp01(t / SKIRT_LAP) ** 1.5;   // slow from the waist: the top stays the body's
+  /** Radii at depth t (hem radii, rest): the cone, and above SKIRT_LAP what stands as a straight line from the waist (0.77, 0.405) into it. */
+  const radii = (t: number) => cone(t).map((c, k) => {
+    if (t >= SKIRT_LAP) return c;
+    const w = weight(t), stand = lerp([0.77, 0.405][k], cone(SKIRT_LAP)[k] * SKIRT_STAND[k], clamp01(t / SKIRT_LAP));
+    return stand / (1 - w + w * SKIRT_STAND[k]);
+  });
+  const ring = (t: number, k = 1, [x, z] = radii(t)) => section([0, y0 - t * len, 0], R * x * k, R * z * k, R * z * k, 2, n, false, 0, hi ? (th) => 1 + (0.03 + 0.07 * Math.sin(5 * th)) * clamp01(t) : undefined);
   const ao = (t: number) => 0.25 * smooth(0.15, 0, t) + 0.1 * smooth(0.8, 1, t);
-  const st: Station[] = table.map((r) => ({ pts: ring(r), v: on(S, ao(r[0])) }));
+  const st: Station[] = (hi ? [-0.006, 0.1, 0.27, SKIRT_LAP, 0.62, 0.81, 1] : [-0.02, SKIRT_LAP, 0.72, 1]).map((t) => ({ pts: ring(t), v: mix(B.hips, S, weight(t), S, ao(t)) }));
   if (hi) {
+    st.unshift({ pts: ring(-0.014, 0.42), v: on(B.hips, 0.25, S) });   // the top closes inward, inside the blouse
     st[st.length - 1].split = 'crease'; st[st.length - 1].v2 = on(S, 0.45);
-    st.push({ pts: ring(cone(0.985), 0.975), v: on(S, 0.5) });   // the hem's inner lip
+    st.push({ pts: ring(0.985, 0.975), v: on(S, 0.5) });   // the hem's inner lip
   }
-  return tube(st);
+  return tube(st, { opt: OPT.skirt });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -430,10 +434,15 @@ function hair(hi: boolean): Piece[] {
 const hinge = (hi: boolean) => (hi ? [[-1, 0], [-0.5, 0.3], [0, 0.5], [0.5, 0.7], [1, 1]] : [[-1, 0], [0, 0.5], [1, 1]]);
 const ELBOW_IN = 0.004, KNEE_IN = 0.005;
 
+/** The ball of the shoulder: the radius of the arm's top about its joint (L: 4 mm more than the rig's upper arm). */
+const SHOULDER_R = 0.032;
 /**
- * An arm: a rounded top inside the shoulder, the sleeve to its hem above the elbow (a lip: the edge turns under and in to
- * the arm), the elbow, the forearm, the wrist and a mitten hand whose fingers curl toward the palm (which faces the body),
+ * An arm: the ball of the shoulder, the sleeve to its hem above the elbow (a lip: the edge turns under and in to the
+ * arm), the elbow, the forearm, the wrist and a mitten hand whose fingers curl toward the palm (which faces the body),
  * with a thumb. Above the hem the colour is the upper arm's, below it the forearm's, below the wrist the hand's.
+ * The arm's top is the deltoid: a sphere about the joint, from its top to below its middle, half sunk in the trunk's
+ * end. However the arm turns, the trunk meets the same sphere, so the shoulder keeps its shape and nothing comes
+ * through anything; below the ball the sleeve tapers to the upper arm. (The shoulder is not blended.)
  */
 function arm(hi: boolean, side: number): Piece[] {
   const n = hi ? 10 : 6, T = sided(side), U = B.upperArmL, F = B.foreArmL, Hn = B.handL;
@@ -445,10 +454,10 @@ function arm(hi: boolean, side: number): Piece[] {
     const dy = p[1] - pivot, x = p[0] - sx, phi = 0.52 * Math.min(1, -dy / 0.055);
     return [sx + x * Math.cos(phi) + dy * Math.sin(phi), pivot - x * Math.sin(phi) + dy * Math.cos(phi), p[2]];
   };
-  const st: Station[] = [];
-  if (hi) st.push({ pts: ring(sy + 0.013, 0.016), v: on(U, 0.2) });
-  st.push({ pts: ring(sy - 0.002, 0.025), v: on(U, 0.12) });
+  // The ball of the shoulder: rings of a sphere about the joint, by their angle from its top (°); then the deltoid's taper.
+  const st: Station[] = (hi ? [24, 48, 72, 96, 114] : [58, 106]).map((a) => ({ pts: ring(sy + SHOULDER_R * Math.cos((a * Math.PI) / 180), SHOULDER_R * Math.sin((a * Math.PI) / 180)), v: on(U) }));
   if (hi) {
+    st.push({ pts: ring(sy - 0.032, 0.029), v: on(U) });
     st.push({ pts: ring(sy - 0.07, 0.0284), v: on(U) });
     st.push({ pts: ring(ey + 0.032, 0.0256), v: on(U, 0.08), split: 'crease', v2: on(U, 0.4) });   // the sleeve's hem
     st.push({ pts: ring(ey + 0.038, 0.0234), v: on(U, 0.4, F) });
@@ -466,7 +475,7 @@ function arm(hi: boolean, side: number): Piece[] {
   for (const [d, t, w] of rows([[0.02, 0.0118, 0.022, 0], [0.045, 0.012, 0.0255, 0], [0.06, 0.011, 0.025, -1], [0.07, 0.0105, 0.024, 0], [0.089, 0.0082, 0.018, 0]], hi)) {
     st.push({ pts: ring(wy - d, t, w, w, 2.6).map(curl), v: on(Hn, 0.15 * smooth(0.035, 0, d)) });
   }
-  const out = [T(st, { start: [sx, sy + 0.022, 0], end: curl([sx, wy - 0.0985, 0]) })];
+  const out = [T(st, { start: [sx, sy + SHOULDER_R, 0], end: curl([sx, wy - 0.0985, 0]) })];
   if (hi) {
     // Thumb: from inside the front edge of the palm, forward and down.
     const path: P3[] = [[sx - 0.002, wy - 0.014, 0.009], [sx - 0.006, wy - 0.03, 0.024], [sx - 0.01, wy - 0.046, 0.03]];
@@ -481,8 +490,13 @@ const CLOSE_Y = 0.1, CLOSE_R = 0.0222, ANKLE_R = 0.0205;
 // width, exponent above, below, lo]. The first is the ankle (level), the next turns round the heel, the rest stand across
 // the foot to the toe. Sizes follow the old shoe and bare-foot parts (heel 0.042 behind the ankle, toe 0.108 ahead) (L).
 const SHOE = [
-  [0.046, 0.0235, 0.046, -0.027, 0.0235, 2, 2, 1], [0.044, 0.037, 0.003, -0.04, 0.025, 2, 2.8, 0],
-  [0.036, 0.064, 0, 0.025, 0.0285, 2, 3, 0], [0.034, 0.076, 0, -0.008, 0.0285, 2, 3, -1], [0.029, 0.086, 0, 0.065, 0.029, 2, 3, 0], [0.02, 0.1, 0.001, 0.092, 0.024, 2, 2.6, 0],
+  [0.046, 0.0235, 0.046, -0.027, 0.0235, 2, 2, 1],
+  // `hi`: round the back of the heel and under it, up the instep (the tops climb in a curve to the ankle), over the ball
+  // of the foot and round a toe cap that is domed from the side and round from above
+  [0.0455, 0.0300, 0.0260, -0.0395, 0.0245, 2, 2.2, 0], [0.0435, 0.0400, 0.0020, -0.0370, 0.0255, 2, 2.6, 0], [0.0405, 0.0520, 0, -0.0100, 0.0272, 2, 3, 0],
+  [0.034, 0.076, 0, -0.008, 0.0285, 2, 3, -1],
+  [0.0365, 0.0660, 0, 0.0300, 0.0288, 2.1, 3, 0], [0.0325, 0.0800, 0, 0.0620, 0.0295, 2.2, 3, 0], [0.0280, 0.0920, 0.0005, 0.0830, 0.0272, 2.2, 3, 0],
+  [0.0215, 0.1010, 0.0020, 0.0960, 0.0208, 2.2, 2.6, 0], [0.0158, 0.1056, 0.0040, 0.1030, 0.0122, 2, 2.2, 0],
 ];
 const BARE = [
   [0.046, 0.021, 0.046, -0.022, 0.021, 2, 2, 1], [0.041, 0.033, 0.003, -0.036, 0.022, 2, 2.8, 0],
@@ -537,7 +551,7 @@ function leg(hi: boolean, side: number): Piece[] {
     });
     return { st, toe };
   };
-  const shoe = foot(SHOE, [hx, 0.008, 0.108], true), bare = foot(BARE, [hx, 0.006, 0.107], false), k = core.length - 1;
+  const shoe = foot(SHOE, [hx, hi ? 0.0095 : 0.008, 0.108], true), bare = foot(BARE, [hx, 0.006, 0.107], false), k = core.length - 1;
   out.push(T(shoe.st, { end: shoe.toe, keep: [0, k] }), T(shoe.st, { end: shoe.toe, keep: [k, shoe.st.length - 1], opt: OPT.shoe }), T(bare.st, { end: bare.toe, keep: [k, bare.st.length - 1], opt: OPT.bare }));
   return out;
 }

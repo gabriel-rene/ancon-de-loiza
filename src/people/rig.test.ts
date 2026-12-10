@@ -108,6 +108,29 @@ describe('poseFigure', () => {
       }
     }
   });
+  test('sit: the shirt tail lies in the lap, no deeper than it hangs on a standing figure (not spread over the thighs)', () => {
+    for (const legFwd of [0, 1.2]) {
+      const m = mat(poseFigure(body, { kind: 'sit', phase: 0, legFwd }, createFigurePose()), 'tail');
+      const depth = new THREE.Vector3().setFromMatrixColumn(m, 2).length() / new THREE.Vector3().setFromMatrixColumn(m, 0).length();
+      expect(depth).toBeGreaterThanOrEqual(1); expect(depth).toBeLessThanOrEqual(1.1);
+    }
+  });
+  test('sit in a dress: the thighs are worn, as in trousers, and the skirt hangs from the knees down the shins, no wider than 1.3 × the shoulders', () => {
+    const d = { ...body, dress: true }, P = proportions(d), wide = 1.3 * (0.9 * P.shoulderHalf + P.rUpperArm);
+    const mid = (f: FigurePose, y: number) => at(f, 'shinL', 0, y, 0).add(at(f, 'shinR', 0, y, 0)).multiplyScalar(0.5);
+    for (const legFwd of [0, 1.2]) {
+      const f = poseFigure(d, { kind: 'sit', phase: 0, legFwd }, createFigurePose()), t = poseFigure(body, { kind: 'sit', phase: 0, legFwd }, createFigurePose());
+      for (const n of ['thighL', 'thighR'] as const) expect(Array.from(mat(f, n).elements)).toEqual(Array.from(mat(t, n).elements));
+      const m = mat(f, 'skirt');
+      for (const c of [0, 2]) expect(new THREE.Vector3().setFromMatrixColumn(m, c).length(), `legFwd ${legFwd}, column ${c}`).toBeLessThanOrEqual(wide);
+      // The hem's centre: on the line of the shins, more than half way from the knees to the ankles and not past them.
+      const knee = mid(f, 0), down = mid(f, -1).sub(knee), hem = at(f, 'skirt', 0, -1, 0), u = hem.clone().sub(knee).dot(down) / down.lengthSq();
+      expect(u).toBeGreaterThan(0.5); expect(u).toBeLessThanOrEqual(1);
+      expect(hem.distanceTo(knee.clone().addScaledVector(down, u))).toBeLessThan(0.02);
+    }
+    // On its feet a dress still hides the thighs.
+    for (const kind of ['stand', 'walk', 'haul', 'pole'] as const) expect(mat(poseFigure(d, { kind, phase: 0.3 }, createFigurePose()), 'thighL').elements.every((v) => v === 0)).toBe(true);
+  });
   test('finite and deterministic for every kind; ZERO_MATRIX is frozen', () => {
     for (const kind of KINDS) {
       const a = poseFigure(body, { kind, phase: 0.37, t: 2.5, seed: 9 }, createFigurePose()), b = poseFigure(body, { kind, phase: 0.37, t: 2.5, seed: 9 }, createFigurePose());
@@ -165,7 +188,7 @@ function cellHashes(kind: PoseKind, dress: boolean, targets: boolean) {
   }
   return { geometry: g.digest('hex').slice(0, 16), exact: e.digest('hex').slice(0, 16) };
 }
-/** Taken from the code at 0ac2c82, before the roll change. */
+/** Taken from the code at 0ac2c82, before the roll change. (The two seated-dress cells: see below.) */
 const BEFORE: Record<string, { geometry: string; exact: string }> = {
   'stand/trousers/free': { geometry: '615978ef41d14524', exact: '4e800fdc280b9a72' },
   'stand/trousers/hands': { geometry: '757648021dd54306', exact: '4fcdaa2fe50eadbb' },
@@ -185,8 +208,10 @@ const BEFORE: Record<string, { geometry: string; exact: string }> = {
   'pole/dress/hands': { geometry: '15ddef5a996b3b97', exact: 'b2ddad51f26b31a7' },
   'sit/trousers/free': { geometry: '718b9c5a1fa206c8', exact: '0466772c32ba2253' },
   'sit/trousers/hands': { geometry: '9ef0a2b2f6d6a758', exact: 'ee8fa5e95c5f1a55' },
-  'sit/dress/free': { geometry: '3b3a0c2505372a9c', exact: '0466772c32ba2253' },
-  'sit/dress/hands': { geometry: '4a6003679d4fe49e', exact: 'ee8fa5e95c5f1a55' },
+  // A seated dress wears its thighs since Look task 12 (they were hidden, so their rows hashed as zeros: 3b3a0c2505372a9c
+  // and 4a6003679d4fe49e at 0ac2c82). Every limb of these two cells is now the seated trousers cell's, bit for bit.
+  'sit/dress/free': { geometry: '718b9c5a1fa206c8', exact: '0466772c32ba2253' },
+  'sit/dress/hands': { geometry: '9ef0a2b2f6d6a758', exact: 'ee8fa5e95c5f1a55' },
 };
 
 describe('roll change: what it must not touch', () => {

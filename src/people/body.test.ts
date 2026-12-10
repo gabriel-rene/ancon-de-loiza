@@ -5,13 +5,13 @@ import { skinNormal, skinPoint } from '../shape/skin';
 import { hasNaN, splitNormalShare, tris } from '../shape/testing';
 import { buildBody, COLOR_SLOTS, OPT, wornPieces } from './body';
 import { FIGURE_TRI_BUDGET_HI, FIGURE_TRI_BUDGET_LO, type Detail } from './geometry';
-import { createFigurePose, PART_INDEX as B, PARTS, poseFigure, restFigure, type Body, type PartName, type PoseInput, type PoseKind } from './rig';
+import { createFigurePose, PART_INDEX as B, PARTS, poseFigure, restFigure, type Body, type PartName, type PoseInput, type PoseKind, type V3 } from './rig';
 
 const TIERS: [Detail, number][] = [['hi', FIGURE_TRI_BUDGET_HI], ['lo', FIGURE_TRI_BUDGET_LO]];
 const geo: Record<Detail, THREE.BufferGeometry> = { hi: buildBody('hi'), lo: buildBody('lo') };
 const bits = (...ids: number[]) => ids.reduce((m, i) => m | (1 << i), 0);
-/** Worn pieces: trousers (straight hems, shoes, bare head) and a dress (bare lower legs, bare feet, bare head). */
-const TROUSERS = bits(OPT.straight, OPT.shoe), DRESS = bits(OPT.bare);
+/** Worn pieces: trousers (straight hems, shoes, bare head) and a dress (its skirt, bare lower legs, bare feet, bare head). */
+const TROUSERS = bits(OPT.straight, OPT.shoe), DRESS = bits(OPT.skirt, OPT.bare);
 const HEADWEAR = [OPT.straw, OPT.fedora, OPT.cap, OPT.wrap, OPT.crop, OPT.close, OPT.bun];
 
 /** The rest row (17 × 16) with the named parts hidden, as the rig hides them (all-zero matrices). */
@@ -107,7 +107,7 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
   });
 
   test('rest: the rest matrices give back the modelled figure, 1 ± 0.02 tall with its feet at y = 0 ± 0.005', () => {
-    for (const [row, opts] of [[REST_TROUSERS, TROUSERS], [REST_TROUSERS, bits(OPT.flare, OPT.bare)], [REST_DRESS, DRESS], [REST_DRESS, bits(OPT.shoe)]] as const) {
+    for (const [row, opts] of [[REST_TROUSERS, TROUSERS], [REST_TROUSERS, bits(OPT.flare, OPT.bare)], [REST_DRESS, DRESS], [REST_DRESS, bits(OPT.skirt, OPT.shoe)]] as const) {
       const pts = posed(g, row, opts), box = new THREE.Box3(), v = new THREE.Vector3();
       for (let i = 0; i < count(g); i++) if (!collapsed(pts, i)) box.expandByPoint(vec(pts, i, v));
       expect(box.max.y).toBeGreaterThanOrEqual(0.98); expect(box.max.y).toBeLessThanOrEqual(1.02);
@@ -200,19 +200,21 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
     expectNoBandFlip(fp.parts, TROUSERS);
   });
 
-  test('Review Focus 4 — tall, short, thin and broad bodies, dress and trousers, every pose: no edge longer than 0.35 × height, limb caps inside the trunk', { timeout: 120_000 }, () => {
+  test('Review Focus 4 — tall, short, thin and broad bodies, dress and trousers, every pose: no edge longer than 0.35 × height, thigh caps inside the trunk, the balls of the shoulders on their joints', { timeout: 120_000 }, () => {
     const n = count(g), fp = createFigurePose(), v = new THREE.Vector3(), trunkBox = new THREE.Box3();
-    const cap: number[] = [], trunk: number[] = [];
-    let armCaps = 0;
+    const cap: number[] = [], ball: [number, PartName][] = [], trunk: number[] = [];
     for (let i = 0; i < n; i++) {
-      // A limb cap: the skin of an upper arm or thigh above its own joint.
-      for (const p of ['upperArmL', 'upperArmR', 'thighL', 'thighR'] as const) {
-        if (onlyOn(g, i, p) && rest[i * 3 + 1] >= originOf(REST, p).y - 1e-6) { cap.push(i); if (p.startsWith('upperArm')) armCaps++; }
-      }
+      // A limb cap: the skin of a thigh or an upper arm above its own joint (the arm's is the upper half of the shoulder's ball).
+      for (const p of ['thighL', 'thighR'] as const) if (onlyOn(g, i, p) && rest[i * 3 + 1] >= originOf(REST, p).y - 1e-6) cap.push(i);
+      for (const p of ['upperArmL', 'upperArmR'] as const) if (onlyOn(g, i, p) && rest[i * 3 + 1] >= originOf(REST, p).y - 1e-6) ball.push([i, p]);
       if (onlyOn(g, i, 'hips', 'torso')) trunk.push(i);
     }
-    expect(armCaps).toBeGreaterThanOrEqual(2);
-    expect(cap.length - armCaps).toBeGreaterThanOrEqual(2 * 7);
+    expect(ball.length).toBeGreaterThanOrEqual(2 * 7);
+    expect(cap.length).toBeGreaterThanOrEqual(2 * 7);
+    // At rest the ball is a sphere about the joint: every vertex of its upper half is one distance from it.
+    const radius = ball.map(([i, p]) => vec(rest, i, v).distanceTo(originOf(REST, p)));
+    expect(Math.max(...radius) - Math.min(...radius)).toBeLessThan(1e-4);
+    expect(radius[0]).toBeGreaterThan(0.03); expect(radius[0]).toBeLessThan(0.04);
     let worst = 0;
     for (const height of [1.5, 1.9]) for (const build of [0.85, 1.2]) for (const dress of [false, true]) {
       const body: Body = { height, build, dress }, opts = dress ? DRESS : TROUSERS;
@@ -231,10 +233,93 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
         trunkBox.expandByScalar(0.01);
         let live = 0;
         for (const i of cap) if (!collapsed(pts, i)) { live++; expect(trunkBox.containsPoint(vec(pts, i, v)), where).toBe(true); }
-        expect(live).toBe(dress ? armCaps : cap.length);   // a dress hides the thighs, caps and all
+        expect(live).toBe(dress && kind !== 'sit' ? 0 : cap.length);   // on its feet a dress hides the thighs, caps and all
+        // The ball stays on its joint, scaled with the body (the arm's matrix: build across it, height along it).
+        for (const [i, p] of ball) expect(vec(pts, i, v).distanceTo(originOf(fp.parts, p)), where).toBeLessThanOrEqual(1.01 * radius[0] * height * Math.max(1, build));   // (a hanging arm is 0.5 % long: its elbow stands out)
       }
     }
     expect(worst).toBeGreaterThan(0.05);
+  });
+
+  // ---- The shoulder ------------------------------------------------------------------------------------------------
+  /** Straight arms on a trunk leaning `lean`: the left `a` rad forward of straight down, the right as far back (hand targets out of reach). */
+  function armsAt(lean: number, a: number): Float32Array {
+    const fp = createFigurePose(), input: PoseInput = { kind: 'stand', phase: 0, lean };
+    poseFigure(UNIT, input, fp);
+    const far = (p: PartName, b: number): V3 => { const s = originOf(fp.parts, p); return [s.x, s.y - Math.cos(b), s.z + Math.sin(b)]; };
+    input.handL = far('upperArmL', a); input.handR = far('upperArmR', -a);
+    return poseFigure(UNIT, input, fp).parts.slice();
+  }
+  /** The poses a shoulder has to hold in: every kind on foot, hauling on a rope and poling with hand targets, leaning to 0.5 rad with the arms swung to ± 45°. */
+  function shoulderPoses(): [string, Float32Array][] {
+    const out: [string, Float32Array][] = [], fp = createFigurePose();
+    for (const kind of ['stand', 'walk', 'haul', 'pole'] as PoseKind[]) for (let k = 0; k < 8; k++) {
+      out.push([`${kind} ${k / 8}`, poseFigure(UNIT, { kind, phase: k / 8, t: k, seed: 3 }, fp).parts.slice()]);
+    }
+    for (let k = 0; k < 4; k++) {
+      out.push([`haul ${k / 4}, hands on a rope`, poseFigure(UNIT, { kind: 'haul', phase: k / 4, handL: [0.04, 0.6, 0.32], handR: [-0.04, 0.62, 0.2] }, fp).parts.slice()]);
+      out.push([`pole ${k / 4}, hands on the pole`, poseFigure(UNIT, { kind: 'pole', phase: k / 4, handL: [0.1, 0.78, 0.22], handR: [-0.06, 0.55, 0.3] }, fp).parts.slice()]);
+    }
+    for (const lean of [-0.5, -0.25, 0, 0.25, 0.5]) for (const a of [Math.PI / 8, Math.PI / 4]) out.push([`lean ${lean}, arms ± ${a.toFixed(2)}`, armsAt(lean, a)]);
+    return out;
+  }
+  /** Triangles of the always-worn skin whose three vertices all pass `keep`. */
+  const trisWhere = (keep: (i: number) => boolean) => {
+    const out: number[] = [];
+    for (let t = 0; t < triCount(g); t++) if ([0, 1, 2].every((k) => info(g, corner(g, t, k)).opt === 0 && keep(corner(g, t, k)))) out.push(t);
+    return out;
+  };
+
+  test("shoulders — stand, walk, haul, pole, leaning to 0.5 rad with the arms swung ± 45°: the arm's skin never lies in the trunk's (no teeth), nothing opens round its pivot (no gap)", { timeout: 240_000 }, () => {
+    // Teeth: where the arm's skin and the trunk's run together (under NEAR apart, their faces within GRAZE of each other),
+    // their facets come through one another in turn. Skins that cross steeply, or face away from each other, do not.
+    const NEAR = 0.0015, GRAZE = Math.cos((25 * Math.PI) / 180), ZONE = 0.07;
+    const BARY = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]];
+    const DIRS = Array.from({ length: 150 }, (_, k) => { const y = 1 - (2 * k + 1) / 150, r = Math.sqrt(1 - y * y), a = k * 2.399963; return new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)); });
+    const tri = new THREE.Triangle(), q = new THREE.Vector3(), nq = new THREE.Vector3(), p = new THREE.Vector3(), np = new THREE.Vector3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), c = new THREE.Vector3();
+    const poses = shoulderPoses(), teeth: string[] = [], gaps: string[] = [];
+    const body = trisWhere((i) => onlyOn(g, i, 'hips', 'torso', 'head'));
+    for (const side of ['L', 'R'] as const) {
+      const upper = `upperArm${side}` as PartName, pivot0 = originOf(REST, upper);
+      const nearRest = (t: number, r: number) => [0, 1, 2].some((k) => vec(rest, corner(g, t, k), q).distanceTo(pivot0) < r);
+      const arm = trisWhere((i) => onlyOn(g, i, upper)), cuff = arm.filter((t) => nearRest(t, ZONE + 0.03));
+      const trunk = trisWhere((i) => onlyOn(g, i, 'torso')).filter((t) => nearRest(t, 0.12));
+      expect(cuff.length).toBeGreaterThanOrEqual(12); expect(trunk.length).toBeGreaterThanOrEqual(12);
+      const centre = new Float32Array(trunk.length * 4);
+      for (const [name, row] of poses) {
+        const pos = posed(g, row, TROUSERS);
+        const pivot = originOf(row, upper), set = (t: number) => { tri.a.fromArray(pos, corner(g, t, 0) * 3); tri.b.fromArray(pos, corner(g, t, 1) * 3); tri.c.fromArray(pos, corner(g, t, 2) * 3); };
+        trunk.forEach((t, k) => { set(t); tri.getMidpoint(c); c.toArray(centre, k * 4); centre[k * 4 + 3] = Math.max(c.distanceTo(tri.a), c.distanceTo(tri.b), c.distanceTo(tri.c)); });
+        let graze = 0, samples = 0, first = '';
+        for (const t of cuff) for (const b of BARY) {
+          q.set(0, 0, 0);
+          for (let k = 0; k < 3; k++) { const i = corner(g, t, k) * 3; q.x += b[k] * pos[i]; q.y += b[k] * pos[i + 1]; q.z += b[k] * pos[i + 2]; }
+          if (q.distanceTo(pivot) > ZONE) continue;
+          set(t); tri.getNormal(nq); samples++;
+          for (let k = 0; k < trunk.length; k++) {
+            if (Math.hypot(q.x - centre[k * 4], q.y - centre[k * 4 + 1], q.z - centre[k * 4 + 2]) > centre[k * 4 + 3] + NEAR) continue;
+            set(trunk[k]);
+            if (tri.closestPointToPoint(q, p).distanceTo(q) > NEAR) continue;
+            if (tri.getNormal(np).dot(nq) > GRAZE) { if (graze++ === 0) first = q.clone().sub(pivot).multiplyScalar(1000).toArray().map(Math.round).join(', '); break; }
+          }
+        }
+        expect(samples, name).toBeGreaterThan(40);
+        if (graze > 0) teeth.push(`${name}, ${side}: ${graze} of ${samples}, first (${first}) mm from the joint`);
+        // No gap: a ray from the pivot meets skin whichever way it goes (but for those that run down the sleeve).
+        const axis = along(row, upper);
+        let open = 0;
+        for (const d of DIRS) {
+          if (d.dot(axis) > 0.75) continue;
+          ray.set(pivot, d);
+          let met = false;
+          for (const list of [arm, body]) { for (const t of list) { set(t); if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hit)) { met = true; break; } } if (met) break; }
+          if (!met) open++;
+        }
+        if (open > 0) gaps.push(`${name}, ${side}: ${open}`);
+      }
+    }
+    expect(gaps).toEqual([]);
+    expect(teeth).toEqual([]);
   });
 
   test('a dress: thigh and shirt-tail skin collapses, the skirt is worn; trousers: the skirt collapses', () => {
@@ -242,12 +327,13 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
     let thigh = 0, tail = 0, skirt = 0, knee = 0;
     const box = new THREE.Box3(), v = new THREE.Vector3();
     for (let i = 0; i < count(g); i++) {
-      if (info(g, i).opt !== 0) continue;
       const o = info(g, i);
+      // The skirt is an optional piece on `skirt` and, toward its top, `hips`: unworn, it collapses whole, waist and all.
+      if (o.opt === OPT.skirt) { skirt++; expect(onlyOn(g, i, 'hips', 'skirt')).toBe(true); expect(collapsed(dress, i)).toBe(false); expect(collapsed(trousers, i)).toBe(true); box.expandByPoint(vec(dress, i, v)); }
+      if (o.opt !== 0) continue;
       // Skin on a thigh alone goes with it; the top of the knee's band (thigh, shin, weight 0) follows the shin instead.
       if (o.a === o.b && (o.a === B.thighL || o.a === B.thighR)) { thigh++; expect(collapsed(dress, i)).toBe(true); expect(collapsed(trousers, i)).toBe(false); }
       else if (onlyOn(g, i, 'tail')) { tail++; expect(collapsed(dress, i)).toBe(true); expect(collapsed(trousers, i)).toBe(false); }
-      else if (onlyOn(g, i, 'skirt')) { skirt++; expect(collapsed(dress, i)).toBe(false); expect(collapsed(trousers, i)).toBe(true); box.expandByPoint(vec(dress, i, v)); }
       else {
         // Everything else is worn either way, and where it is: the knee skin follows the shin when the thigh is hidden.
         expect(collapsed(dress, i)).toBe(false);
@@ -258,6 +344,75 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
     expect(Math.min(thigh, tail, skirt, knee)).toBeGreaterThan(0);
     // The skirt hangs from the waist to above the ankles (rig: top 0.55 H, hem 0.09 H).
     expect(box.max.y).toBeGreaterThan(0.54); expect(box.min.y).toBeCloseTo(0.09, 2);
+  });
+
+  // ---- Cloth: the skirt's waist, seated figures -----------------------------------------------------------------------
+  const cloth = (slot: number) => { const out: number[] = []; for (let i = 0; i < count(g); i++) if (info(g, i).color === slot) out.push(i); return out; };
+
+  test("a dress on its feet — stand, walk, haul, pole: the skirt hangs from a waist of body width, however far the stride spreads its hem", () => {
+    const d: Body = { height: 1, build: 1, dress: true }, fp = createFigurePose(), v = new THREE.Vector3(), ex = new THREE.Vector3(), ez = new THREE.Vector3();
+    const waist = cloth(B.skirt).filter((i) => rest[i * 3 + 1] > 0.5);   // the skirt's skin above the seat
+    expect(waist.length).toBeGreaterThanOrEqual(8);
+    let hem = 0;
+    for (const kind of ['stand', 'walk', 'haul', 'pole'] as PoseKind[]) for (let k = 0; k < 8; k++) {
+      poseFigure(d, { kind, phase: k / 8 }, fp);
+      const pts = posed(g, fp.parts, DRESS), o = originOf(fp.parts, 'hips'), h = B.hips * 16;
+      ex.fromArray(fp.parts, h).normalize(); ez.fromArray(fp.parts, h + 8).normalize();   // across and along the pelvis
+      for (const i of waist) {
+        expect(collapsed(pts, i)).toBe(false);
+        vec(pts, i, v).sub(o);
+        expect(Math.abs(v.dot(ex)), `${kind} ${k / 8}: waist width`).toBeLessThanOrEqual(0.115);   // the seat is 0.098 wide, 0.05 deep
+        expect(Math.abs(v.dot(ez)), `${kind} ${k / 8}: waist depth`).toBeLessThanOrEqual(0.075);
+      }
+      for (const i of cloth(B.skirt)) hem = Math.max(hem, Math.abs(vec(pts, i, v).sub(o).dot(ez)));
+    }
+    expect(hem).toBeGreaterThan(0.2);   // the hem does spread (the pole stride)
+  });
+
+  test('seated, in trousers and in a dress, on a bench and at the wheel: the shirt tail stays round the hips and the skirt on the legs (no slab, no tent)', () => {
+    const fp = createFigurePose(), v = new THREE.Vector3(), seg = new THREE.Line3(), near = new THREE.Vector3();
+    for (const dress of [false, true]) for (const legFwd of [0, 1.2]) {
+      poseFigure({ height: 1, build: 1, dress }, { kind: 'sit', phase: 0, legFwd }, fp);
+      const pts = posed(g, fp.parts, dress ? DRESS : TROUSERS), where = `${dress ? 'dress' : 'trousers'}, legFwd ${legFwd}`;
+      const mid = (a: PartName, b: PartName) => originOf(fp.parts, a).add(originOf(fp.parts, b)).multiplyScalar(0.5);
+      const line = [originOf(fp.parts, 'hips'), mid('shinL', 'shinR'), mid('footL', 'footR')];   // hips, knees, ankles
+      const off = (i: number) => Math.min(...[0, 1].map((k) => { seg.set(line[k], line[k + 1]).closestPointToPoint(vec(pts, i, v), true, near); return near.distanceTo(v); }));
+      const live = (slot: number) => cloth(slot).filter((i) => !collapsed(pts, i));
+      expect(live(dress ? B.tail : B.skirt).length).toBe(0);
+      const worn = live(dress ? B.skirt : B.tail);
+      expect(worn.length).toBeGreaterThanOrEqual(12);
+      // No further from the line of the legs than 1.3 × the body's half width (0.144: the shoulders).
+      for (const i of worn) expect(off(i), where).toBeLessThanOrEqual(1.3 * 0.144);
+      if (!dress) for (const i of worn) expect(vec(pts, i, v).distanceTo(line[0]), where).toBeLessThanOrEqual(0.16);   // round the hips
+      // In a dress the lap is the thighs, under cloth of the dress's colour slot.
+      if (dress) expect(cloth(B.thighL).some((i) => !collapsed(pts, i))).toBe(true);
+    }
+  });
+
+  if (d === 'hi') test('a shoe is rounded — its outline from the side (toe cap, instep) and from above (toe) turns no corner of more than 65° and 40°', () => {
+    const pts: V3[] = [];
+    for (let i = 0; i < count(g); i++) if (info(g, i).opt === OPT.shoe && onlyOn(g, i, 'footL')) pts.push(vec(rest, i).toArray() as V3);
+    expect(pts.length).toBeGreaterThanOrEqual(60);
+    // The sharpest corner of the convex outline of `q` among the corners that `keep` lets through, in degrees.
+    const corner2 = (q: [number, number][], keep: (p: [number, number]) => boolean) => {
+      const s = [...q].sort((a, b) => a[0] - b[0] || a[1] - b[1]), cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const half = (list: [number, number][]) => { const h: [number, number][] = []; for (const p of list) { while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 1e-12) h.pop(); h.push(p); } h.pop(); return h; };
+      const hull = [...half(s), ...half(s.reverse())];
+      let worst = 0;
+      hull.forEach((p, k) => {
+        if (!keep(p)) return;
+        const a = hull[(k + hull.length - 1) % hull.length], b = hull[(k + 1) % hull.length], u = [p[0] - a[0], p[1] - a[1]], w = [b[0] - p[0], b[1] - p[1]];
+        worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(w[0], w[1]))))) * 180) / Math.PI);
+      });
+      return worst;
+    };
+    // From the side: ahead of the ankle — the instep, and the toe cap round to the sole (a wedge ends in one sharp corner).
+    const side = corner2(pts.map((p) => [p[2], p[1]]), (p) => p[0] > 0.03);
+    // From above: the front half — the toe.
+    const plan = corner2(pts.map((p) => [p[0], p[2]]), (p) => p[1] > 0.05);
+    expect(side).toBeGreaterThan(5);
+    expect(plan).toBeGreaterThan(5);
+    expect([side <= 65, plan <= 40, Math.round(side), Math.round(plan)]).toEqual([true, true, Math.round(side), Math.round(plan)]);
   });
 
   test('each hat and hair piece alone: its skin appears on the head, the others collapse', () => {
@@ -303,7 +458,7 @@ test('wornPieces: the row bits a look wears', () => {
   const look = { dress: false, flare: false, barefoot: false, hat: 'none', hair: 'crop' } as const;
   expect(wornPieces(look)).toBe(bits(OPT.straight, OPT.shoe, OPT.crop));
   expect(wornPieces({ ...look, flare: true, barefoot: true, hat: 'straw', hair: 'none' })).toBe(bits(OPT.flare, OPT.bare, OPT.straw));
-  // A dress wears neither trouser hem: the bare lower leg is always in the mesh.
-  expect(wornPieces({ ...look, dress: true, hair: 'bun' })).toBe(bits(OPT.shoe, OPT.bun));
-  expect(wornPieces({ ...look, dress: true, flare: true, hat: 'wrap', hair: 'none' })).toBe(bits(OPT.shoe, OPT.wrap));
+  // A dress wears its skirt and neither trouser hem: the bare lower leg is always in the mesh.
+  expect(wornPieces({ ...look, dress: true, hair: 'bun' })).toBe(bits(OPT.skirt, OPT.shoe, OPT.bun));
+  expect(wornPieces({ ...look, dress: true, flare: true, hat: 'wrap', hair: 'none' })).toBe(bits(OPT.skirt, OPT.shoe, OPT.wrap));
 });

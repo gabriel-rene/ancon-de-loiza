@@ -113,6 +113,11 @@ const LEG = new Float64Array(18);
 export const skirtZ = (t: number) => (0.55 + 0.45 * t) * (0.62 + 0.38 * t) * 0.96;
 /** …and its x-radius profile. */
 export const skirtX = (t: number) => (0.55 + 0.45 * t) * 0.96;
+/**
+ * The depth of the skirt (0 top … 1 hem) that sits at the knees of a seated figure: above it the cloth lies over the lap
+ * (the body mesh blends that much of the skirt's skin toward `hips`), below it the skirt hangs down the shins.
+ */
+export const SKIRT_LAP = 0.45;
 
 /** Share of the fallback axis in a limb's roll reference: enough that it never vanishes, too little to tilt it measurably off the bend-plane normal. */
 const REF_FALLBACK = 1e-4;
@@ -225,6 +230,7 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
   }
   const hipH = Math.max(legExt(P, SW[0], KN[0]) - HDY[0], legExt(P, SW[1], KN[1]) - HDY[1]) + P.footH;
   let reachZ = 0, thighZ = 0;   // furthest ankle / thigh surface from the body line (hems must clear them)
+  const seated = input.kind === 'sit';
   for (let i = 0; i < 2; i++) {
     const s = SIDES[i], sw = SW[i], k = KN[i], L = i === 0;
     hip[0] = sway + HDX[i]; hip[1] = hipH + HDY[i]; hip[2] = HDZ[i];
@@ -236,7 +242,8 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     for (let j = 0; j < 3; j++) { LEG[i * 9 + j] = hip[j]; LEG[i * 9 + 3 + j] = knee[j]; LEG[i * 9 + 6 + j] = ankle[j]; }
     thighZ = Math.max(thighZ, TAIL_LEN * H * Math.tan(Math.abs(sw)) + P.rThigh / Math.cos(sw));
     limbRef(hip, knee, ankle, P.thigh, P.shin, FIGURE_X, _ref);
-    put(out, L ? 'thighL' : 'thighR', body.dress ? ZERO_MATRIX : segmentMatrix(hip, knee, P.rThigh, P.rThigh * 0.95, _m, _ref));
+    // A dress hides the thighs under its skirt, but for a seated one: there the lap is the thighs, under the cloth.
+    put(out, L ? 'thighL' : 'thighR', body.dress && !seated ? ZERO_MATRIX : segmentMatrix(hip, knee, P.rThigh, P.rThigh * 0.95, _m, _ref));
     put(out, L ? 'shinL' : 'shinR', segmentMatrix(knee, ankle, P.rShin, P.rShin, _m, _ref));
     // Foot pitch: follows the shin in swing, clamped so neither heel nor toe goes below the ground.
     const lift = Math.max(0, ankle[1] - P.footH), a = sw - k;
@@ -246,10 +253,11 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     put(out, L ? 'footL' : 'footR', _m.compose(_p.set(ankle[0], ankle[1], ankle[2]), _qFoot, _s.set(P.footW, P.footH, P.footLen)));
   }
   put(out, 'hips', _m.compose(_p.set(sway, hipH, 0), _qPelvis, _s.set(P.hipHalf * 1.6, 0.1 * H, P.hipHalf * 1.6)));
-  // Shirt tail: the untucked hem hangs from the waist with the pelvis and is pushed out by the thighs.
+  // Shirt tail: the untucked hem hangs from the waist with the pelvis and is pushed out by the thighs. Seated, the
+  // thighs leave through its front and the hem lies in the lap: nothing pushes it out.
   if (body.dress) put(out, 'tail', ZERO_MATRIX);
   else {
-    const r = TAIL_R * P.shoulderHalf, spread = Math.max(1, (thighZ + 0.006 * H) / (r * TAIL_Z));
+    const r = TAIL_R * P.shoulderHalf, spread = seated ? 1 : Math.max(1, (thighZ + 0.006 * H) / (r * TAIL_Z));
     _v.set(0, 0.012 * H, 0).applyQuaternion(_qPelvis);
     put(out, 'tail', _m.compose(_p.set(sway + _v.x, hipH + _v.y, _v.z), _qPelvis, _s.set(r, (TAIL_LEN + 0.012) * H, r * spread)));
   }
@@ -257,7 +265,21 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
   _qChest.setFromEuler(_e.set(lean, chestYaw, chestRoll, 'YZX'));
   const torsoY = P.torso * (1 + 0.006 * breath);
   put(out, 'torso', _m.compose(_p.set(sway, hipH, 0), _qChest, _s.set(P.shoulderHalf, torsoY, P.shoulderHalf)));
-  if (body.dress) {
+  if (body.dress && seated) {
+    // Seated: the cloth lies over the thighs and hangs from the knees down the shins. The skirt's depth SKIRT_LAP sits
+    // over the knees (`lift` up the line of the shins from midway between them, so it covers the kneecaps) (L), its axis
+    // runs along the shins, and what hangs below the knees is as long as below a standing figure's (shin + foot −
+    // 0.09 H). It is as wide as the shins need and a little deeper than they are thick.
+    const R = P.hipHalf * 2.4, lift = P.rShin * 1.25, drop = P.shin + P.footH - 0.09 * H + lift, len = drop / (1 - SKIRT_LAP);
+    const ky = 0.5 * (LEG[4] + LEG[13]), kz = 0.5 * (LEG[5] + LEG[14]), dy = 0.5 * (LEG[7] + LEG[16]) - ky, dz = 0.5 * (LEG[8] + LEG[17]) - kz, dl = Math.hypot(dy, dz);
+    let spreadX = 0;
+    for (let i = 0; i < 2; i++) for (let k = 0; k <= 4; k++) {
+      const u = k / 4, t = SKIRT_LAP + (lift + u * dl) / len;
+      if (t <= 1) spreadX = Math.max(spreadX, (Math.abs(lerp(LEG[i * 9 + 3], LEG[i * 9 + 6], u) - sway) + P.rShin * 1.15) / (R * skirtX(t)));
+    }
+    _q.setFromAxisAngle(_v.set(1, 0, 0), -Math.atan2(dz, -dy));
+    put(out, 'skirt', _m.compose(_p.set(sway, ky - (dy / dl) * (SKIRT_LAP * len + lift), kz - (dz / dl) * (SKIRT_LAP * len + lift)), _q, _s.set(R * spreadX, len, (P.rShin * 1.6) / skirtZ(SKIRT_LAP))));
+  } else if (body.dress) {
     // The hem swings out with the stride and is pushed by the legs, so the shins stay inside it.
     const len = hipH - 0.07 * H, top = hipH + 0.02 * H, R = P.hipHalf * 2.4;
     let spreadX = 1, spread = Math.max(1 + 0.6 * Math.abs(SW[0] - SW[1]), (reachZ + 0.02 * H) / (R * 0.96));
