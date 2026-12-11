@@ -264,7 +264,7 @@ Found in reviews, judged too small to fix inside the job. Grouped by area.
 - The hut's cream door jambs read as painted planks on bare wood; the wood house's fascia ends poke past the gable as pale sticks (no rake boards); stilt roundness does not read at 200 m. The wood house has about 8 triangles of headroom and spends 48 on hidden stilt caps.
 
 **Shore and water**
-- The foam line is 1–2 px of faint dashes on gentle banks (a sparkle, not a line). The lap motion is 1–3 px and was never seen clearly in motion. The 1900 sand bank wash is 2–3 px and unverified. The bank's angular corner comes from the coarse terrain mesh. Sea foam strength was lowered 0.8 → 0.7 without a comparison. The Low-tier water / wash boundary is still jagged (clock 10).
+- The foam line is 1–2 px of faint dashes on gentle banks (a sparkle, not a line). The lap motion is 1–3 px and was never seen clearly in motion. The 1900 sand bank wash is 2–3 px and unverified. The bank's angular corner comes from the coarse terrain mesh. The sea foam strength is 0.8, as before the job; only the river value changed, 0.12 → 0.06 (`mix(0.8, 0.06, river)` in `src/scene/water/waterShader.ts`). The Low-tier water / wash boundary is still jagged (clock 10).
 - Relief strengths (6, 6, 5, 3) are first guesses; the plank seam at u = 0 is half width; plank seams and nails sit on the shared tile for all wood faces.
 
 **Tests and code hygiene**
