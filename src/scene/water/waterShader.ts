@@ -174,7 +174,7 @@ void main() {
 
   float band = 1.0 - smoothstep(0.0, mix(7.0, 1.0, river), shore);
   float fn = snoise(vWorld.xz * 0.5 + uTime * vec2(0.25, 0.18)) * 0.5 + 0.5;
-  float foam = band * smoothstep(0.45, 0.85, fn) * mix(0.7, 0.06, river);
+  float foam = band * smoothstep(0.45, 0.85, fn) * mix(0.8, 0.06, river);
   float wf = clamp(wk.x * 0.6, 0.0, 1.0);
   if (wf > 0.0) {                                   // near the ferry only: skip the noise tap elsewhere
     float wn = snoise(vWorld.xz * 3.4 - uTime * vec2(0.3, 0.2)) * 0.5 + 0.5;

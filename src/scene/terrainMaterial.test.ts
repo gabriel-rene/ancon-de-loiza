@@ -12,11 +12,16 @@ describe('the shore (Look §11)', () => {
     expect(terrainFragment).toContain('csm_Roughness = mix(0.95, 0.3, wet);');
   });
   test('the constants are the brief\'s and are injected, not typed twice', () => {
-    expect(SHORE).toEqual({ wash: 0.035, lap: 0.02, foam: 0.012, periods: [5.3, 3.1] });
+    expect(SHORE).toMatchObject({ wash: 0.035, lap: 0.02, foam: 0.012, periods: [5.3, 3.1] });
     expect(terrainFragment).toContain('0.035');
     expect(terrainFragment).toContain('5.3');
     expect(terrainFragment).toContain('3.1');
     expect(terrainFragment).not.toMatch(/\$\{/);
+  });
+  test('the wash never gets mirror-glossy: roughness floor 0.3 or more, injected from SHORE', () => {
+    expect(SHORE.glossFloor).toBeGreaterThanOrEqual(0.3);
+    expect(terrainFragment).not.toContain('0.08, ');
+    expect(terrainFragment).toContain('csm_Roughness = mix(csm_Roughness, 0.35,');
   });
   test('shoreEdge stays within wash ± lap for any time and phase', () => {
     for (let t = 0; t < 120; t += 0.37) {

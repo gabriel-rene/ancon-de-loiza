@@ -5,8 +5,8 @@ import { groundUniforms } from './groundUniforms';
 import { sunUniforms } from './sunUniforms';
 import { glslFloat } from '../ancon/wakeConstants';
 
-/** Look §11, the shore (m, m, m, s): the wash's mean height above the water plane, how far its upper edge laps, the foam line's thickness, the two lap periods. */
-export const SHORE = { wash: 0.035, lap: 0.02, foam: 0.012, periods: [5.3, 3.1] } as const;
+/** Look §11, the shore (m, m, m, s; glossFloor: roughness of the wash, kept well above the brief's 0.08, which drew a mirror-bright strip at the waterline — Fix round 1): the wash's mean height above the water plane, how far its upper edge laps, the foam line's thickness, the two lap periods. */
+export const SHORE = { wash: 0.035, lap: 0.02, foam: 0.012, periods: [5.3, 3.1], glossFloor: 0.35 } as const;
 const TAU = Math.PI * 2;
 /** The wash's upper edge (m above the water plane) at time t (s) and lap phase phi (rad). Same formula as the shader's. */
 export function shoreEdge(t: number, phi: number): number {
@@ -130,14 +130,14 @@ export const terrainFragment = /* glsl */ `
           float wash = 1.0 - smoothstep(-0.03, 0.006, d);
           float line = smoothstep(-${g(SHORE.foam)}, -${g(SHORE.foam * 0.55)}, d) * (1.0 - smoothstep(-${g(SHORE.foam * 0.3)}, ${g(SHORE.foam * 0.15)}, d));
           // broken: patches from the ground's own n2/n3, thinned and thickened by the lap itself so the line pulses in pieces
-          float broken = smoothstep(0.5, 0.68, n2 + 0.8 * (n3 - 0.5) + 0.15 * sin(vW.x * 2.3 + vW.z * 1.7)) * smoothstep(-0.8, 0.5, lap);
+          float broken = smoothstep(0.46, 0.62, n2 + 0.8 * (n3 - 0.5) + 0.15 * sin(vW.x * 2.3 + vW.z * 1.7)) * smoothstep(-0.8, 0.5, lap);
           float sunUp = clamp(uSunDir.y * 4.0, 0.0, 1.0);
           vec3 foamC = vec3(0.8) * (0.15 + 0.85 * sunUp) * mix(vec3(1.0), uSunColor, 0.3);
           // the water's own river flag (G of its info grid, same rect as this terrain): river brown or sea teal
           vec3 body = mix(uShoreSea, uShoreWater, smoothstep(0.55, 0.85, texture2D(uWaterInfo, (vW.xz - uRect.xy) / uRect.z).g));
-          vec3 shore = mix(body, foamC, 0.6 * line * broken);
+          vec3 shore = mix(body, foamC, 0.9 * line * broken);
           csm_DiffuseColor = vec4(mix(c, shore, wash), 1.0);
-          csm_Roughness = mix(csm_Roughness, 0.08, 0.5 * wash * wash * (1.0 - 0.8 * line * broken));
+          csm_Roughness = mix(csm_Roughness, ${g(SHORE.glossFloor)}, wash * (1.0 - line * broken));
         }
       }`;
 
