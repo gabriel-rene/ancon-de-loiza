@@ -6,7 +6,7 @@ import { buildSteelPontoon } from './steelPontoon';
 import { buildTimberBarge } from './timberBarge';
 import { buildWoodPlatform } from './woodPlatform';
 
-export const TRI_BUDGET: Record<VesselKind, number> = { timberBarge: 4000, plankPlatform: 4000, woodPlatform: 7000, steelPontoon: 6000 };
+export const TRI_BUDGET: Record<VesselKind, number> = { timberBarge: 20000, plankPlatform: 20000, woodPlatform: 20000, steelPontoon: 20000 };
 type Builder = (s: VesselSpec, L: DeckLayout, seed: number) => VesselPart[];
 const BUILDERS: Record<VesselKind, Builder> = {
   timberBarge: buildTimberBarge, plankPlatform: buildPlankPlatform, woodPlatform: buildWoodPlatform, steelPontoon: buildSteelPontoon,
