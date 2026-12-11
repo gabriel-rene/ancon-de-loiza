@@ -13,7 +13,7 @@ test('phone: facts panel opens, switches language, follows the rail, closes with
   await expect(panel.getByRole('heading')).toContainText('The ropes');
   const n = await panel.getByRole('listitem').count();
   expect(n).toBeGreaterThanOrEqual(3);
-  expect(n).toBeLessThanOrEqual(5);
+  expect(n).toBeLessThanOrEqual(6);
   await expect(panel.getByRole('link').first()).toHaveAttribute('target', '_blank');
   await page.getByRole('button', { name: 'Español' }).click();
   await expect(page).toHaveURL(/lang=es/);

@@ -71,12 +71,12 @@ Re-tuned values:
 
 ## Whole-job checks (Task 20, branch `look` at `23cfb13`)
 
-Summary: unit tests, types and build pass. e2e: 84 passed, 9 skipped (`@slow`), **1 failed** (a facts-count bound that the "shown faster" fact crossed, see below). Leaks are clean. Draw calls fell in every era. Frame cost passes the R30 gate in every era and in the three extra rows. Nothing was cut.
+Summary: unit tests, types and build pass. e2e: 84 passed, 9 skipped (`@slow`), 1 failed (a facts-count bound that the "shown faster" fact crossed; fixed afterwards, see Checks). Leaks are clean. Draw calls fell in every era. Frame cost passes the R30 gate in every era and in the three extra rows. Nothing was cut.
 
 ### Checks
 
 - `npx vitest run`: 152 files, 1170 tests, all pass. `npx tsc -p tsconfig.json --noEmit`: clean. `npm run build`: builds.
-- e2e (`--grep-invert @slow --workers=2`, the installed browser): 84 passed, 9 skipped, 1 failed in 1.1 h. The failure is `tests/e2e/panel.spec.ts:3` ("phone: facts panel opens, switches language…"): it asserts at most 5 facts in the 1935 panel, and the era now has 6 because of the "The trip is shown faster than it was." line added in Task 1 (P5). It fails the same way run alone with `--workers=1`. It is a test bound that was not moved with the fact (the unit test `facts.test.ts` was), not a product bug. The fix is one line (`toBeLessThanOrEqual(6)`); it is left for the controller.
+- e2e (`--grep-invert @slow --workers=2`, the installed browser): 84 passed, 9 skipped, **1 failed** in 1.1 h. The failure was `tests/e2e/panel.spec.ts` (test starts at line 3, the failing assertion is line 16, `expect(n).toBeLessThanOrEqual(5)`, received 6): the 1935 facts panel now has 6 facts because of the "The trip is shown faster than it was." line added in Task 1 (P5). It failed the same way alone with `--workers=1`. It was a test bound not moved with the fact (the unit test `facts.test.ts` was). Fixed afterwards (ruling R31) in a one-line follow-up commit: the bound is now 6, and the spec alone passes (2 passed). The full suite was not re-run.
 - Rewritten e2e shot PNGs under `tests/snapshots/phase5` and `story-chapters` were restored with `git checkout`.
 
 ### Before / after pictures
@@ -94,12 +94,12 @@ Summary: unit tests, types and build pass. e2e: 84 passed, 9 skipped (`@slow`), 
 
 What changed, one line per pair (looked at one by one):
 
-- **1900 Ride.** The ox cart now has spoked wheels and a loaded sugar-cane stack with texture; the haulers' poles are posed differently (the clock is later in the trip); the far shore line is softer; the people have smooth skin, cloth and hats with real shape.
+- **1900 Ride.** The ox cart now has a spoked wheel and a stack of cane with visible texture on top; the polers' poles are held and posed differently (a later point of the trip); the people have smoother, rounder bodies.
 - **1935 Ride.** The car is a rounded lofted body with cut windows, a driver inside and spoked wheels; faces and hands are simple but there; the plank deck and posts show grain and soft edges; the car on the far road of the before shot is gone (different clock, different traffic).
 - **1975 Ride.** The cars are smooth-bodied with glass, mirrors and plates, and no longer box-and-wedge; the vans keep their near shape; the deck has plank grain and lighter edges; the crew and passengers are skinned figures with faces; the far shore edge is softer.
 - **1984 Ride.** The deck cars have rounded bodies, cut windows and wheel arches (the before cars were boxes with a roof); the bicycle and rider at the left are both rounder; it is the busiest view.
 - **1975 Shore.** The bank apron has a visible plank surface and the water meets the ground in a soft, lighter wet edge; the cars on the deck are the new smooth ones; the wading bird stands in a different place (the idle cycle changed in R7), so the foreground is otherwise the same.
-- **2024 Station (debug overlay).** The memorial car on the water is a rounded, glazed body (before: a black box); the station's inset frames and bevels do not show at this distance; the rest is the same.
+- **2024 Station (debug overlay).** The memorial car on the water is a rounded, glazed body (before: a black box). On the station house at the right, the windows now sit in inset frames with fewer, thicker louvre slats, the door at the left is narrower and recessed, and the small tower window has a frame (zoomed 4 ×). The ground, trees and sky are unchanged.
 
 ### Frame cost (R30 gate)
 
@@ -121,7 +121,7 @@ Method: production builds, `node scripts/dev/perf.mjs "<query>" 10 2` (10 s, dpr
 | 1984 Ride, Medium | 172.6 / 172.7 / 172.9 | 167.5 / 167.7 / 167.8 | 172.7 | 167.7 | 97.1 % | 0.196 / 0.211 | pass |
 | 1975 Sky, High | 102.9 / 103 / 102.9 | 103.2 / 103.4 / 103.4 | 102.9 | 103.4 | 100.5 % | 0.183 / 0.158 | pass |
 
-All 13 rows pass. Every run is above 96 fps, far above the 60 fps floor. After is 0.7–3.4 % below before on the Ride rows (consistently, run after run: the spread inside a row is under 1 fps), and level on the Sky row. The 1984 Ride view, the known risk, is 97.4 %. Caveat: all runs sit close to 100 fps (the browser's own ceiling here), so they show that the job did not add a measurable cost, not how much headroom the GPU has. The ancón CPU time is unchanged or lower (1984: 0.222 before, 0.232 after ms).
+All 13 rows pass. Every run is above 96 fps, far above the 60 fps floor. After is 0.7–3.4 % below before on the Ride rows (consistently, run after run: the spread inside a row is under 1 fps), and level on the Sky row. The 1984 Ride view, the known risk, is 97.4 %. Caveat: all runs sit close to 100 fps (the browser's own ceiling here), so they show that the job did not add a measurable cost, not how much headroom the GPU has. The ancón CPU time is lower or level, except 1984 (+0.01–0.015 ms: High 0.222 → 0.232, Medium 0.196 → 0.211).
 
 ### Draw calls and triangles (the whole frame)
 
@@ -182,7 +182,7 @@ Only a person can judge these, on the laptop and on the iPhone (nobody has watch
 
 ## Tests changed during the job
 
-`git diff --stat ef72ba6..HEAD -- '*.test.ts' '*.test.tsx' 'src/**/suite.ts' tests/`: 40 files (excluding the shot PNGs): 11 new test files and 29 changed. New files only add checks (`src/shape/*.test.ts`, `body.test.ts`, `carBody`, `carDetails`, `carVintage`, `wheels`, `terrainMaterial`). Changed files, and why:
+Counted with `git diff --name-only --diff-filter=A` and `--diff-filter=M` over `ef72ba6..453c6fe -- tests '*.test.ts' '*.test.tsx' 'src/**/suite.ts' ':!tests/snapshots'`: 34 files, 11 new and 23 changed (the shot PNGs are left out). New files only add checks (`src/shape/*.test.ts`, `body.test.ts`, `carBody`, `carDetails`, `carVintage`, `wheels`, `terrainMaterial`). Changed files, and why (the e2e `panel.spec.ts` follows in a later commit, see Checks):
 
 | File | Why it changed | Loosened? |
 |---|---|---|
