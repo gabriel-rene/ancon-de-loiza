@@ -92,7 +92,6 @@ test('setLook: the 19 colour slots (17 parts, hat, hair) and the worn pieces go 
   c.setHex(dress.hairColor); expect(slot(2, 18)[0]).toBeCloseTo(c.r, 5);
   expect(texel(b, 1, 17 * 4 + 19)[0]).toBe(wornPieces(look));
   expect(texel(b, 2, 17 * 4 + 19)[0]).toBe(wornPieces(dress));
-  expect(texel(b, 2, 17 * 4 + 19).slice(1, 3)).toEqual([0, 0]);   // face morphs: none yet (Task 14)
   const pose = poseOf(dress), world = at(5, 1, -2).multiply(new THREE.Matrix4().makeRotationY(0.7));
   b.set(2, world, pose);
   const m = new THREE.Matrix4();
@@ -106,6 +105,39 @@ test('setLook: the 19 colour slots (17 parts, hat, hair) and the worn pieces go 
   b.hide(2);
   for (let k = 0; k < PARTS.length; k++) expect(texel(b, 2, k * 4 + 3)).toEqual([0, 0, 0, 0]);
   b.dispose();
+});
+
+test('setLook: two face morph numbers in − 1 … 1 from the look itself — the same look gives the same face, different looks differ', () => {
+  const STYLES = ['colonial', 'earlyCentury', 'midCentury', 'modern'] as const, N = 48;
+  const looks = Array.from({ length: N }, (_, i) => dressFigure(STYLES[i % 4], 100 + i, i % 3 === 0));
+  const b = new FigureBatch(N + 1, new THREE.MeshStandardMaterial()), c = new FigureBatch(2, new THREE.MeshStandardMaterial());
+  looks.forEach((l, i) => b.setLook(i, l));
+  const morphs = (batch: FigureBatch, r: number) => texel(batch, r, 17 * 4 + 19).slice(1, 3);
+  const all = looks.map((_, i) => morphs(b, i));
+  for (const [a, j] of all) for (const x of [a, j]) { expect(x).toBeGreaterThanOrEqual(-1); expect(x).toBeLessThanOrEqual(1); }
+  // Deterministic: the same look in another row, in another batch, and as an equal copy.
+  b.setLook(N, looks[7]); c.setLook(1, { ...looks[7], colors: { ...looks[7].colors } });
+  expect(morphs(b, N)).toEqual(all[7]); expect(morphs(c, 1)).toEqual(all[7]);
+  // Not everyone has the same head: each number takes many values, spread over the range, and the two are not one number twice.
+  for (const k of [0, 1]) {
+    const v = all.map((m) => m[k]);
+    expect(new Set(v.map((x) => x.toFixed(3))).size).toBeGreaterThanOrEqual(N - 4);
+    expect(Math.min(...v)).toBeLessThan(-0.5); expect(Math.max(...v)).toBeGreaterThan(0.5);
+    expect(Math.abs(v.reduce((p, q) => p + q, 0) / N)).toBeLessThan(0.35);
+  }
+  expect(all.some(([a, j]) => Math.abs(a - j) > 0.5)).toBe(true);
+  // One field apart is another face: height, build, a colour, the hat.
+  const base = looks[7], other = (l: FigureLook) => { c.setLook(0, l); return morphs(c, 0); };
+  for (const l of [{ ...base, height: base.height + 0.01 }, { ...base, build: base.build + 0.01 }, { ...base, hairColor: base.hairColor + 1 },
+    { ...base, colors: { ...base.colors, torso: base.colors.torso + 1 } }, { ...base, hat: base.hat === 'cap' ? 'straw' as const : 'cap' as const }]) expect(other(l)).not.toEqual(all[7]);
+  // The worn pieces are still the row's first flag.
+  expect(texel(b, 7, 17 * 4 + 19)[0]).toBe(wornPieces(looks[7]));
+  b.dispose(); c.dispose();
+});
+
+test('setLook allocates nothing (no `new`, no closure, no array or object literal in its source or its hash)', () => {
+  const src = FigureBatch.prototype.setLook.toString();
+  expect(src).not.toMatch(/\bnew\b|=>|\bfunction\b|\[\s*\]|\{\s*\w+\s*:/);
 });
 
 test('eye 500 m away: every figure in body.lo, none in body.hi, none lost', () => {

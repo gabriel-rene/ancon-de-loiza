@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { skinNormal, skinPoint } from '../shape/skin';
 import { hasNaN, splitNormalShare, tris } from '../shape/testing';
-import { buildBody, COLOR_SLOTS, OPT, wornPieces } from './body';
+import { buildBody, COLOR_SLOTS, flip, OPT, wornPieces } from './body';
 import { FIGURE_TRI_BUDGET_HI, FIGURE_TRI_BUDGET_LO, type Detail } from './geometry';
 import { createFigurePose, PART_INDEX as B, PARTS, poseFigure, restFigure, type Body, type PartName, type PoseInput, type PoseKind, type V3 } from './rig';
 
@@ -448,6 +448,194 @@ describe.each(TIERS)('buildBody(%s)', (d, budget) => {
       expect(own).toBeGreaterThanOrEqual(12);
     }
   });
+});
+
+// ---- Task 14: the face, the hands, the two face morphs ----------------------------------------------------------------
+describe("buildBody('hi'): a simple face, hands with fingers, two face morphs", () => {
+  const g = geo.hi, n = count(g), pos = g.getAttribute('position'), occ = g.getAttribute('occlusion');
+  const HEAD_R = REST[B.head * 16];
+  /** The head's own skin: always worn, on `head` alone. Its `position` is then in head units (head radius 1, origin at the head's centre). */
+  const skin: number[] = [];
+  for (let i = 0; i < n; i++) { const o = info(g, i); if (o.opt === 0 && o.a === B.head && o.b === B.head) skin.push(i); }
+  const hu = (i: number, out = new THREE.Vector3()) => out.fromBufferAttribute(pos, i);
+  /**
+   * The head ellipsoid, in head units: the rig's head (radius 1, its top at 1.15 — `headTop`) at the width the head was
+   * first modelled on (0.94). This is its front at (x, y).
+   */
+  const ellipsoidZ = (x: number, y: number) => Math.sqrt(Math.max(0, 1 - (x / 0.94) ** 2 - (y / 1.15) ** 2));
+  /** The face: the head's skin in front, from the chin to the brow. */
+  const face = skin.filter((i) => { const p = hu(i); return p.z > 0 && p.y > -1 && p.y < 0.35; });
+  /** A morph's offset of vertex i in head units (the attribute is in bone a's unit space: through a's rest matrix, without its translation). */
+  const delta = (name: 'morphA' | 'morphB', i: number, out = new THREE.Vector3()) => {
+    const a = info(g, i).a * 16;
+    out.fromBufferAttribute(g.getAttribute(name), i);
+    const x = out.x, y = out.y, z = out.z;
+    return out.set(REST[a] * x + REST[a + 4] * y + REST[a + 8] * z, REST[a + 1] * x + REST[a + 5] * y + REST[a + 9] * z, REST[a + 2] * x + REST[a + 6] * y + REST[a + 10] * z).divideScalar(HEAD_R);
+  };
+
+  test('hi stays under 6500 triangles with the face and the fingers', () => {
+    expect(FIGURE_TRI_BUDGET_HI).toBe(6500);
+    expect(tris(g)).toBeLessThanOrEqual(6500);
+    expect(face.length).toBeGreaterThanOrEqual(80);
+  });
+
+  test('the nose tip stands ≥ 0.12 ahead of the head ellipsoid, on the centre line, between the eyes and the mouth', () => {
+    const tip = hu(face.reduce((best, i) => (hu(i).z > hu(best).z ? i : best)));
+    expect(Math.abs(tip.x)).toBeLessThanOrEqual(1e-6);
+    expect(tip.y).toBeGreaterThan(-0.5); expect(tip.y).toBeLessThan(-0.2);
+    expect(tip.z - ellipsoidZ(tip.x, tip.y)).toBeGreaterThanOrEqual(0.12);
+  });
+
+  test('two eye sockets (the only skin with occlusion 1), each ≥ 0.04 behind the head ellipsoid, under the brow', () => {
+    const dark: number[] = [];
+    for (let i = 0; i < n; i++) if (occ.getX(i) === 1) dark.push(i);
+    expect(dark.length).toBe(2);
+    for (const i of dark) expect(face.includes(i)).toBe(true);
+    const [l, r] = dark.map((i) => hu(i));
+    expect(l.x).toBeCloseTo(-r.x, 6); expect(l.y).toBeCloseTo(r.y, 6); expect(l.z).toBeCloseTo(r.z, 6);
+    for (const p of [l, r]) {
+      expect(Math.abs(p.x)).toBeGreaterThan(0.2); expect(Math.abs(p.x)).toBeLessThan(0.5);
+      expect(p.y).toBeGreaterThan(-0.05); expect(p.y).toBeLessThan(0.2);
+      expect(ellipsoidZ(p.x, p.y) - p.z).toBeGreaterThanOrEqual(0.04);
+    }
+    // The brow above a socket and the cheek below it both stand in front of it: an inset, not a mark on the skin.
+    const near = (x: number, y0: number, y1: number) => Math.max(...face.map((i) => hu(i)).filter((p) => Math.abs(p.x - x) < 0.02 && p.y > y0 && p.y < y1).map((p) => p.z));
+    expect(near(l.x, l.y + 0.05, l.y + 0.3)).toBeGreaterThan(l.z + 0.04);
+    expect(near(l.x, l.y - 0.35, l.y - 0.05)).toBeGreaterThan(l.z + 0.04);
+  });
+
+  test('with the morphs at 0 the face is mirror-symmetric in x within 1e-6 (head units)', () => {
+    const p = new THREE.Vector3(), q = new THREE.Vector3();
+    for (const i of skin) {
+      hu(i, p);
+      const twin = skin.find((j) => { hu(j, q); return Math.abs(q.x + p.x) <= 1e-6 && Math.abs(q.y - p.y) <= 1e-6 && Math.abs(q.z - p.z) <= 1e-6; });
+      expect(twin, `vertex ${i} at ${p.toArray().map((v) => v.toFixed(4))}`).not.toBeUndefined();
+      expect(occ.getX(twin!)).toBe(occ.getX(i));
+    }
+  });
+
+  test('morphA (nose width) and morphB (jaw width): every delta ≤ 0.08 of the head radius, on the face only, mirrored', () => {
+    const d = new THREE.Vector3(), e = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Vector3();
+    const inFace = new Set(skin);
+    for (const name of ['morphA', 'morphB'] as const) {
+      let most = 0, moved = 0;
+      for (let i = 0; i < n; i++) {
+        const l = delta(name, i, d).length();
+        expect(l).toBeLessThanOrEqual(0.08);
+        if (l === 0) continue;
+        moved++; most = Math.max(most, l);
+        expect(inFace.has(i), `${name} moves vertex ${i}, which is not the head's skin`).toBe(true);
+        hu(i, p);
+        // Width only: the offset is across the face, and it leaves the centre line alone.
+        expect(Math.abs(d.x)).toBeGreaterThan(5 * Math.hypot(d.y, d.z));
+        expect(Math.abs(p.x)).toBeGreaterThan(0.01);
+        // The nose is between the eyes and the mouth, the jaw below the cheeks.
+        if (name === 'morphA') { expect(Math.abs(p.x)).toBeLessThan(0.4); expect(p.y).toBeGreaterThan(-0.55); expect(p.y).toBeLessThan(0.1); expect(p.z).toBeGreaterThan(0.8); }
+        else expect(p.y).toBeLessThan(-0.3);
+        // Its mirror twin moves the mirrored way, so a morphed face is still symmetric.
+        const twin = skin.find((j) => { hu(j, q); return Math.abs(q.x + p.x) <= 1e-6 && Math.abs(q.y - p.y) <= 1e-6 && Math.abs(q.z - p.z) <= 1e-6; })!;
+        delta(name, twin, e);
+        expect(e.x).toBeCloseTo(-d.x, 6); expect(e.y).toBeCloseTo(d.y, 6); expect(e.z).toBeCloseTo(d.z, 6);
+        // A positive number widens.
+        expect(Math.sign(d.x)).toBe(Math.sign(p.x));
+      }
+      expect(moved, name).toBeGreaterThanOrEqual(4);
+      expect(most, name).toBeGreaterThanOrEqual(0.03);
+    }
+  });
+
+  test('morphs at ± 1: no face triangle flips', () => {
+    const mA = g.getAttribute('morphA'), mB = g.getAttribute('morphB');
+    const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], m = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], n0 = new THREE.Vector3(), n1 = new THREE.Vector3(), v = new THREE.Vector3();
+    const inFace = new Set(skin);
+    let seen = 0;
+    for (let t = 0; t < triCount(g); t++) {
+      const c = [corner(g, t, 0), corner(g, t, 1), corner(g, t, 2)];
+      if (!c.every((i) => inFace.has(i))) continue;
+      seen++;
+      c.forEach((i, k) => hu(i, p[k]));
+      n0.crossVectors(v.subVectors(p[1], p[0]), n1.subVectors(p[2], p[0]));
+      // …and at rest it faces the way its vertex normals do.
+      v.set(0, 0, 0);
+      for (const i of c) v.add(n1.fromBufferAttribute(g.getAttribute('normal'), i));
+      expect(n0.dot(v), `triangle ${t} at rest`).toBeGreaterThan(0);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) {
+        c.forEach((i, k) => m[k].copy(p[k]).addScaledVector(v.fromBufferAttribute(mA, i), a).addScaledVector(v.fromBufferAttribute(mB, i), b));
+        n1.crossVectors(v.subVectors(m[1], m[0]), m[2].sub(m[0]));
+        expect(n1.dot(n0), `triangle ${t}, morphs ${a}, ${b}`).toBeGreaterThan(0);
+        // No sliver either: it keeps at least a third of its area.
+        expect(n1.length(), `triangle ${t}, morphs ${a}, ${b}`).toBeGreaterThan(n0.length() / 3);
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(600);
+  });
+
+  test("the grip point (the rig's handL / handR) lies inside the curl of the fingers: the nearest finger vertex is 0.015–0.03 × height away, and the hand reaches round it", () => {
+    const fp = createFigurePose(), v = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
+    const hand = { handL: [] as number[], handR: [] as number[] };
+    for (let i = 0; i < n; i++) for (const s of ['handL', 'handR'] as const) if (info(g, i).opt === 0 && onlyOn(g, i, s)) hand[s].push(i);
+    expect(hand.handL.length).toBeGreaterThanOrEqual(60); expect(hand.handR.length).toBe(hand.handL.length);
+    const poses: [string, Body, PoseInput | null][] = [['rest', { height: 1, build: 1, dress: false }, null]];
+    for (const height of [1.5, 1.74, 1.9]) for (const build of [0.85, 1, 1.2]) {
+      const b: Body = { height, build, dress: false }, H = height;
+      poses.push([`stand ${H} × ${build}`, b, { kind: 'stand', phase: 0.3 }], [`walk ${H} × ${build}`, b, { kind: 'walk', phase: 0.3 }],
+        [`haul ${H} × ${build}, hands on a rope`, b, { kind: 'haul', phase: 0.25, handL: [0.04 * H, 0.6 * H, 0.32 * H], handR: [-0.04 * H, 0.62 * H, 0.2 * H] }],
+        [`pole ${H} × ${build}, hands on the pole`, b, { kind: 'pole', phase: 0.5, handL: [0.1 * H, 0.78 * H, 0.22 * H], handR: [-0.06 * H, 0.55 * H, 0.3 * H] }]);
+    }
+    for (const [name, body, input] of poses) {
+      if (input) poseFigure(body, input, fp); else restFigure(fp);
+      const pts = posed(g, fp.parts, TROUSERS);
+      for (const s of ['handL', 'handR'] as const) {
+        const grip = new THREE.Vector3(...fp[s]), o = B[s] * 16;
+        let nearest = Infinity;
+        for (const i of hand[s]) nearest = Math.min(nearest, vec(pts, i, v).distanceTo(grip));
+        expect(nearest / body.height, `${name}, ${s}`).toBeGreaterThanOrEqual(0.015);
+        expect(nearest / body.height, `${name}, ${s}`).toBeLessThanOrEqual(0.03);
+        // Inside the curl: seen along the hand's width (the bone's X, the way a rope or a pole runs through the fist), the
+        // hand's skin within 0.04 × height of the grip point goes all the way round it — no opening wider than 90°.
+        ax.fromArray(fp.parts, o).normalize(); ay.fromArray(fp.parts, o + 4).normalize(); az.fromArray(fp.parts, o + 8).normalize();
+        const angles: number[] = [];
+        for (const i of hand[s]) {
+          vec(pts, i, v).sub(grip);
+          const y = v.dot(ay), z = v.dot(az);
+          if (Math.hypot(y, z) <= 0.04 * body.height) angles.push(Math.atan2(z, y));
+        }
+        angles.sort((p, q) => p - q);
+        let gap = 2 * Math.PI - (angles[angles.length - 1] - angles[0]);
+        for (let k = 1; k < angles.length; k++) gap = Math.max(gap, angles[k] - angles[k - 1]);
+        expect((gap * 180) / Math.PI, `${name}, ${s}: widest opening round the grip point (°)`).toBeLessThanOrEqual(90);
+      }
+    }
+  });
+
+  test('lo is unchanged: 992 triangles, no socket, and every morph value is zero', () => {
+    const lo = geo.lo;
+    expect(tris(lo)).toBe(992);
+    for (const name of ['morphA', 'morphB']) expect((lo.getAttribute(name).array as Float32Array).every((x) => x === 0), name).toBe(true);
+    expect((lo.getAttribute('occlusion').array as Float32Array).every((x) => x < 1)).toBe(true);
+  });
+});
+
+test('flip mirrors a station whole: its points (run the other way round), bones, occlusion, morphs and `shade`', () => {
+  const pts: V3[] = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]];
+  const left = {
+    pts, v: { a: B.handL, b: B.foreArmL, w: 0.5, color: B.handL, ao: 0 },
+    ao: (p: V3, j: number) => (p[0] > 0 ? 0.5 : 0) + 0.1 * j,
+    shade: (p: V3, nrm: V3): V3 => (p[0] > 0.2 ? [0.6, 0.8, 0] : nrm),
+    morphA: pts.map((p): V3 => [0.1 * p[0], 0.2, 0.3 * p[2]]),
+  };
+  const [right] = flip([left]), tidy = (a: V3[]) => a.map((p) => p.map((x) => x + 0));   // − 0 → 0
+  expect(tidy(right.pts)).toEqual([[-1, 0, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1]]);
+  expect([right.v.a, right.v.b, right.v.color]).toEqual([B.handR, B.foreArmR, B.handR]);
+  // Occlusion by place and by point: the mirrored place, the point it came from (j ↔ n − j).
+  expect(right.ao!([-1, 0, 0], 0)).toBeCloseTo(0.5, 9); expect(right.ao!([1, 0, 0], 2)).toBeCloseTo(0.2, 9); expect(right.ao!([0, 0, -1], 1)).toBeCloseTo(0.3, 9);
+  // `shade` is asked at the mirrored place with the mirrored normal, and its answer is mirrored back.
+  expect(tidy([right.shade!([-0.5, 0, 0], [0, 1, 0])])).toEqual([[-0.6, 0.8, 0]]);
+  expect(tidy([right.shade!([0.5, 0, 0], [0.28, 0.96, 0])])).toEqual([[0.28, 0.96, 0]]);
+  expect(tidy([right.shade!([0, 0, 0], [-1, 0, 0])])).toEqual([[-1, 0, 0]]);
+  // A morph offset goes with its point and is mirrored in x.
+  expect(tidy(right.morphA!)).toEqual([[-0.1, 0.2, 0], [0, 0.2, -0.3], [0.1, 0.2, 0], [0, 0.2, 0.3]]);
+  expect(right.morphB).toBeUndefined();
 });
 
 test('the hi tier is the detailed one', () => {

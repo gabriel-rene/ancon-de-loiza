@@ -8,6 +8,24 @@ import type { FigureLook } from './palettes';
 import { PARTS, type FigurePose } from './rig';
 
 const BONES = PARTS.length, HAT = 17, HAIR = 18;
+
+/** One step of the look's hash: h with the 32-bit number x stirred in. */
+const stir = (h: number, x: number): number => { h = Math.imul(h ^ x, 0x9e3779b1); return h ^ (h >>> 15); };
+/** A name as a number (its first letter and its length tell the hats and the hair apart). */
+const named = (s: string): number => s.charCodeAt(0) + 31 * s.length;
+/**
+ * A 32-bit hash of everything a look says (height, build, the 17 colours, hat and hair and their colours, what it wears):
+ * a FigureLook carries no seed, so its face comes from this. Equal looks hash equal; it allocates nothing.
+ */
+function lookHash(look: FigureLook): number {
+  let h = stir(stir(0x2f6b3a1d, Math.round(look.height * 1e4)), Math.round(look.build * 1e4));
+  for (let k = 0; k < BONES; k++) h = stir(h, look.colors[PARTS[k]]);
+  h = stir(stir(stir(stir(h, look.hatColor), look.hairColor), named(look.hat)), named(look.hair));
+  h = stir(h, (look.dress ? 1 : 0) | (look.flare ? 2 : 0) | (look.barefoot ? 4 : 0) | (look.female ? 8 : 0));
+  // murmur3's finisher: every bit of h reaches both halves
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 /** The skinned body per detail tier, built once for the app's life; every batch draws its own copy (its own `skinRow`). */
 const bodyCache: Partial<Record<Detail, THREE.BufferGeometry>> = {};
 
@@ -65,12 +83,16 @@ export class FigureBatch {
     for (let i = 0; i < max; i++) this.skin.hide(i);
   }
 
-  /** Colours (17 parts, hat, hair) and the optional pieces the look wears. Face morphs: none yet (0, 0; Task 14). */
+  /**
+   * Colours (17 parts, hat, hair), the optional pieces the look wears, and its face: two numbers in − 1 … 1 from the
+   * look's own values (lookHash) for the near body's morphs, the nose's width and the jaw's.
+   */
   setLook(i: number, look: FigureLook): void {
     for (let k = 0; k < BONES; k++) this.skin.setColor(i, k, look.colors[PARTS[k]]);
     this.skin.setColor(i, HAT, look.hatColor);
     this.skin.setColor(i, HAIR, look.hairColor);
-    this.skin.setFlags(i, wornPieces(look), 0, 0);
+    const h = lookHash(look);
+    this.skin.setFlags(i, wornPieces(look), ((h & 0xffff) / 0xffff) * 2 - 1, ((h >>> 16) / 0xffff) * 2 - 1);
     this.dirty = true;
   }
 

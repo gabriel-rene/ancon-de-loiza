@@ -19,7 +19,11 @@ import { createFigurePose, PART_INDEX as B, restFigure, SKIRT_LAP } from './rig'
  *    A shoulder is the arm's own top, a ball about the joint, half sunk in the trunk's end: the trunk ends inside
  *    the ball and takes its normals there, and nothing of the trunk lies over the arm.
  *  - Arm, leg: one loft each, blended across the elbow / knee and into the hand / foot (± 12 % of the segment).
- *  - Head and neck: one loft on `head`; the base of the neck, inside the collar, blends into `torso`.
+ *    The near hand (`hi`) is a palm, four fingers as one curled group and a thumb, closed round the rig's grip point;
+ *    the far hand (`lo`) is a mitten.
+ *  - Head and neck: one loft on `head`; the base of the neck, inside the collar, blends into `torso`. On `hi` the
+ *    head carries a simple face (brow, eye sockets, nose, mouth line, chin, jaw, ears: planes and shadow) and the two
+ *    face morphs, `morphA` (the nose's width) and `morphB` (the jaw's); `lo` is a plain egg and its morphs are zero.
  *  - Shirt tail and skirt: open lofts, their tops tucked into the trunk. The tail is on its own bone; the rig hides
  *    it under a dress (and the thighs under a skirt, unless seated) with an all-zero matrix, and that skin
  *    collapses. The skirt is on its bone below the knees' depth and blends to `hips` above; it is an optional piece.
@@ -52,13 +56,18 @@ interface Vert { a: number; b: number; w: number; color: number; ao: number }
 /**
  * One ring of a piece. `split` doubles the ring: 'crease' breaks the normal there (a hem's edge), 'color' keeps it
  * smooth (a sharp colour boundary); `v2` is what the second copy (the side toward the next ring) carries. `ao` adds
- * occlusion by position; `shade` may turn a vertex's normal (given its place and the normal the faces gave it).
+ * occlusion by position and by point (j: its place in the ring, − 1 for a cap's point); `shade` may turn a vertex's
+ * normal (given its place and the normal the faces gave it). `morphA` / `morphB`: each point's offset at morph 1.
  */
-interface Station { pts: P3[]; v: Vert; split?: 'crease' | 'color'; v2?: Vert; ao?: (p: P3) => number; shade?: (p: P3, n: P3) => P3 }
+export interface Station {
+  pts: P3[]; v: Vert; split?: 'crease' | 'color'; v2?: Vert; ao?: (p: P3, j: number) => number; shade?: (p: P3, n: P3) => P3;
+  morphA?: P3[]; morphB?: P3[];
+}
 interface Piece { g: THREE.BufferGeometry; verts: Vert[]; opt: number }
 
 const on = (bone: number, ao = 0, color = bone): Vert => ({ a: bone, b: bone, w: 0, color, ao });
 const mix = (a: number, b: number, w: number, color: number, ao = 0): Vert => ({ a, b, w, color, ao });
+const STILL: P3 = [0, 0, 0];
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -71,16 +80,25 @@ const rows = (table: number[][], hi: boolean) => table.filter((r) => (hi ? r[r.l
  * A piece from its rings: `loft`, then the cap points moved to `start` / `end` (a rounded or pointed end instead of a flat
  * fan), normals summed again over the whole loft, and only the triangles between rings `keep[0]` and `keep[1]` kept
  * (pieces cut from one loft share a ring and its normals, so the skin runs smoothly from one into the next).
+ * `turn(j)`: the quads between points j and j + 1 are cut along their other diagonal (a piece that is its own mirror
+ * image turns one side's, so its two halves are triangulated as mirror images too).
  */
-function tube(st: Station[], o: { start?: P3; end?: P3; opt?: number; keep?: [number, number] } = {}): Piece {
+function tube(st: Station[], o: { start?: P3; end?: P3; opt?: number; keep?: [number, number]; turn?: (j: number) => boolean } = {}): Piece {
   const m = st.length, n = st[0].pts.length;
   const g = loft(st.map((s) => ({ pts: s.pts, crease: !!s.split })), { capStart: o.start ? 'point' : 'open', capEnd: o.end ? 'point' : 'open' });
   const pos = g.getAttribute('position') as THREE.BufferAttribute, nor = g.getAttribute('normal') as THREE.BufferAttribute, index = g.index!;
+  if (o.turn) {
+    // loft's index order: ring by ring, point by point, a quad as (a, a', b), (a', b', b): turned, (a, a', b'), (a, b', b).
+    const ix = index.array;
+    for (let q = 0; q < (m - 1) * n; q++) if (o.turn(q % n)) { const k = q * 6, a = ix[k], a1 = ix[k + 1], b = ix[k + 2], b1 = ix[k + 4]; ix[k + 2] = b1; ix[k + 3] = a; ix[k + 4] = b1; ix[k + 5] = b; }
+  }
   // loft's vertex order: each ring's points, a split ring twice over; then the start cap's centre, then the end cap's.
-  const verts: Vert[] = [], ring: number[] = [], twins: number[] = [];
-  const put = (s: Station, i: number, second: boolean) => {
-    for (const p of s.pts) { const v = second && s.v2 ? s.v2 : s.v; verts.push(s.ao ? { ...v, ao: clamp01(v.ao + s.ao(p)) } : v); ring.push(i); }
-  };
+  const verts: Vert[] = [], ring: number[] = [], twins: number[] = [], morphs: [number[], number[]] = [[], []];
+  const put = (s: Station, i: number, second: boolean) => s.pts.forEach((p, j) => {
+    const v = second && s.v2 ? s.v2 : s.v;
+    verts.push(s.ao ? { ...v, ao: clamp01(v.ao + s.ao(p, j)) } : v); ring.push(i);
+    morphs[0].push(...(s.morphA?.[j] ?? STILL)); morphs[1].push(...(s.morphB?.[j] ?? STILL));
+  });
   st.forEach((s, i) => {
     const first = verts.length;
     put(s, i, false);
@@ -92,7 +110,8 @@ function tube(st: Station[], o: { start?: P3; end?: P3; opt?: number; keep?: [nu
   for (const [cap, s, i] of [[o.start, st[0], 0], [o.end, st[m - 1], m - 1]] as const) {
     if (!cap) continue;
     pos.setXYZ(verts.length, cap[0], cap[1], cap[2]);
-    verts.push(s.ao ? { ...s.v, ao: clamp01(s.v.ao + s.ao(cap)) } : s.v); ring.push(i);
+    verts.push(s.ao ? { ...s.v, ao: clamp01(s.v.ao + s.ao(cap, -1)) } : s.v); ring.push(i);
+    morphs[0].push(...STILL); morphs[1].push(...STILL);
   }
   if (verts.length !== pos.count) throw new Error('tube: loft changed its vertex order');
   const p = pos.array as Float32Array, acc = new Float32Array(p.length);
@@ -121,6 +140,7 @@ function tube(st: Station[], o: { start?: P3; end?: P3; opt?: number; keep?: [nu
     g.setIndex(idx);
   }
   g.setAttribute('occlusion', new THREE.BufferAttribute(Float32Array.from(verts, (v) => v.ao), 1));
+  if (st.some((s) => s.morphA || s.morphB)) ['morphA', 'morphB'].forEach((name, k) => g.setAttribute(name, new THREE.Float32BufferAttribute(morphs[k], 3)));
   return { g, verts, opt: o.opt ?? 0 };
 }
 
@@ -180,11 +200,20 @@ const SWAP: Record<number, number> = {};
 for (const [l, r] of [[B.upperArmL, B.upperArmR], [B.foreArmL, B.foreArmR], [B.handL, B.handR], [B.thighL, B.thighR], [B.shinL, B.shinR], [B.footL, B.footR]]) { SWAP[l] = r; SWAP[r] = l; }
 const flipVert = (v: Vert): Vert => ({ ...v, a: SWAP[v.a] ?? v.a, b: SWAP[v.b] ?? v.b, color: SWAP[v.color] ?? v.color });
 const flipPoint = (p: P3): P3 => [-p[0], p[1], p[2]];
-/** Mirror in x; the points of each ring run the other way round, so the surface still faces out. */
-const flip = (st: Station[]): Station[] => st.map((s) => ({
-  pts: s.pts.map((_, j) => flipPoint(s.pts[(s.pts.length - j) % s.pts.length])), v: flipVert(s.v), split: s.split, v2: s.v2 && flipVert(s.v2),
-  ao: s.ao && ((p: P3) => s.ao!(flipPoint(p))),
-}));
+/**
+ * Mirror in x; the points of each ring run the other way round (point j is the mirror of point n − j), so the surface
+ * still faces out. What a station carries by place or by point is mirrored with it: `ao`, `shade` (asked at the
+ * mirrored place with the mirrored normal, its answer mirrored back) and the morph offsets.
+ */
+export const flip = (st: Station[]): Station[] => st.map((s) => {
+  const n = s.pts.length, turned = (a: P3[]) => a.map((_, j) => flipPoint(a[(n - j) % n]));
+  return {
+    pts: turned(s.pts), v: flipVert(s.v), split: s.split, v2: s.v2 && flipVert(s.v2),
+    ao: s.ao && ((p: P3, j: number) => s.ao!(flipPoint(p), j < 0 ? j : (n - j) % n)),
+    shade: s.shade && ((p: P3, nrm: P3) => flipPoint(s.shade!(flipPoint(p), flipPoint(nrm)))),
+    morphA: s.morphA && turned(s.morphA), morphB: s.morphB && turned(s.morphB),
+  };
+});
 /** `tube` on the left (side 1) or mirrored onto the right (−1). */
 const sided = (side: number) => (st: Station[], o: Parameters<typeof tube>[1] = {}) =>
   (side > 0 ? tube(st, o) : tube(flip(st), { ...o, start: o.start && flipPoint(o.start), end: o.end && flipPoint(o.end) }));
@@ -193,10 +222,12 @@ const sided = (side: number) => (st: Station[], o: Parameters<typeof tube>[1] = 
 // The rest figure (m, figure space): where the rig puts the joints of the canonical body.
 // ---------------------------------------------------------------------------------------------------------------------
 
-const REST = restFigure(createFigurePose()).parts;
+const REST_POSE = restFigure(createFigurePose()), REST = REST_POSE.parts;
 const origin = (part: number): P3 => [REST[part * 16 + 12], REST[part * 16 + 13], REST[part * 16 + 14]];
 const SHOULDER = origin(B.upperArmL), ELBOW = origin(B.foreArmL), WRIST = origin(B.handL);
 const HIP = origin(B.thighL), KNEE = origin(B.shinL), ANKLE = origin(B.footL), HEAD = origin(B.head), HEAD_R = REST[B.head * 16];
+/** The left hand's grip point (the rig's `handL`): where a rope or a pole runs through the fist. */
+const GRIP: P3 = [REST_POSE.handL[0], REST_POSE.handL[1], REST_POSE.handL[2]];
 /** A joint's blend band: ± this share of the segment. */
 const BAND = 0.12;
 
@@ -318,7 +349,7 @@ function skirt(hi: boolean): Piece {
 // ---------------------------------------------------------------------------------------------------------------------
 
 // Head sections, bottom to top: [y, half width, depth in front, behind, exponent, lo]: the neck from inside the collar,
-// the jaw and chin, an egg-shaped skull, a calm front with no features (the face is Task 14's).
+// the jaw and chin, an egg-shaped skull with a calm front. `lo` is this egg; on `hi` the face is raised from it (FACE).
 const SKULL = [
   [0.826, 0.0297, 0.0300, 0.0307, 2, 1],
   [0.858, 0.0302, 0.0305, 0.0315, 2, 1], [0.868, 0.0308, 0.0318, 0.0325, 2, 0], [0.874, 0.0335, 0.0425, 0.0345, 1.9, 0],
@@ -343,17 +374,110 @@ const shell = (p: P3, f: number): P3 => [HEAD[0] + (p[0] - HEAD[0]) * f, HEAD[1]
 /** The skull's ring at height y as a shell, n points. */
 const skullRing = (y: number, f: number, n: number) => { const r = skullAt(y); return section([0, y, 0], r[1], r[2], r[3], r[4], n, true).map((p) => shell(p, f)); };
 
+/** Head units (head radius 1, origin at the head's centre) → figure space. */
+const hu = (p: P3): P3 => [HEAD[0] + p[0] * HEAD_R, HEAD[1] + p[1] * HEAD_R, HEAD[2] + p[2] * HEAD_R];
+
+// The face (`hi`): the skull's skin, displaced. Planes and shadow only: a brow ridge over two eye sockets, a nose, a mouth
+// line between the lips, a chin, the jaw, ears. Eyes are a dark inset (occlusion 1 at the bottom of the socket): no
+// whites, no pupils. Nobody's likeness: every number here is a guess at a calm, generic face (L).
+/**
+ * The head's columns, one side, in degrees round from straight ahead; the other side mirrors them. Six cross the face
+ * (at eye level about 0, 0.1, 0.2, 0.36, 0.52 and 0.67 of a head radius from the centre line: the nose's ridge and its side,
+ * the inner corner of the eye, the eye, its outer corner, the temple), then the cheek's side, the ear's root, its rim,
+ * behind the ear, and two for the back.
+ */
+const FACE_COLS = [0, 6.6, 13.3, 24, 36, 50, 68, 88, 104, 118, 148, 180];
+/** Relief of the face: 1 as modelled. (Art check: if a face reads uncanny, lower this before anything else.) */
+const RELIEF = 1;
+// The face's rows, bottom to top: [y, then how far columns 0 – 5 stand in front of the skull, in head radii], and the
+// occlusion they carry. Rows between the skull's own take its section at their height (`skullAt`), so the head keeps
+// its shape under every hat and hair.
+const FACE = [
+  [0.874, 0.060, 0.055, 0.035, 0.010, 0, 0],             // under the chin
+  [0.881, 0.078, 0.073, 0.050, 0.020, 0, 0],             // the chin
+  [0.8878, 0.022, 0.018, 0.010, 0, 0, 0],                // the fold between chin and lip
+  [0.893, 0.052, 0.046, 0.024, 0, 0, 0],                 // the lower lip
+  [0.8962, 0.028, 0.023, 0.008, -0.010, 0, 0],           // the mouth line, to its corner at column 3
+  [0.8995, 0.058, 0.054, 0.036, 0.005, 0, 0],            // the upper lip
+  [0.9058, 0.115, 0.115, 0.055, 0, 0, 0],                // under the nose: the nostrils and the wings' sides
+  [0.910, 0.245, 0.195, 0.070, 0, 0, 0],                 // the nose's tip, and the wings
+  [0.9238, 0.130, 0.065, 0, -0.005, 0.020, 0.015],       // the bridge; the cheekbones
+  [0.9352, 0.020, 0, -0.075, -0.100, -0.060, 0],         // the root of the nose; the eye sockets
+  [0.943, 0.045, 0.050, 0.060, 0.065, 0.050, 0.020],     // the brow ridge
+];
+/** Occlusion by face row: [y, then columns 0 – 5]. 1 is the bottom of the eye socket: the eye is that dark inset. */
+const FACE_AO = [
+  [0.874], [0.881], [0.8878, 0.15, 0.13, 0.08], [0.893], [0.8962, 0.50, 0.50, 0.45, 0.30], [0.8995],
+  [0.9058, 0, 0.25, 0.10], [0.910], [0.9238, 0, 0, 0.15], [0.9352, 0, 0.25, 0.60, 1, 0.60, 0.10], [0.943],
+];
+/** The mouth's corners (column 3 of the mouth line) sit a little in and a little up: a mouth at rest, not a frown. */
+const MOUTH_Y = 0.8962, MOUTH_CORNER: P3 = [-0.03, 0.012, 0];
+/**
+ * Under the nose (columns 0 – 2 of that row: within NOSE_BASE[1]° of the front) the normals keep only NOSE_BASE[2] of
+ * their downward lean: the nose's underside is a few millimetres deep, and shaded as it leans it darkens the whole
+ * upper lip under a high sun, which reads as a moustache.
+ */
+const NOSE_BASE = [0.9058, 18, 0.25];
+/** The nose's wings: column 1 stands this much further out at the tip's row and under the nose (head radii). */
+const WINGS = [[0.9058, 0.04], [0.910, 0.03]];
+/** The jaw: from the cheekbones down the head's sides (columns 4 – 9) come in by this much (head radii), so the face narrows to the chin. */
+const JAW_IN = [[0.874, 0.05], [0.881, 0.08], [0.8878, 0.075], [0.893, 0.07], [0.8962, 0.06], [0.8995, 0.05], [0.9058, 0.035], [0.910, 0.03]];
+const JAW_IN_COLS = [0, 0, 0, 0, 0.5, 1, 1, 1, 1, 0.5];
+/** Ears: how far the rim (column 8) stands out from the skull at each of their rows (head radii); it also sits back by EAR_BACK of that. The root (column 7) and the skin behind (column 9) are shaded. */
+const EARS = [[0.9058, 0.02], [0.910, 0.08], [0.9238, 0.14], [0.9352, 0.14], [0.943, 0.03]], EAR_BACK = 0.5;
+/** Morph A, the nose's width: [y, then the sideways offset of columns 1 and 2 at morph 1 (head radii)]. */
+const NOSE_WIDE = [[0.9058, 0.035, 0.050], [0.910, 0.030, 0.045], [0.9238, 0.012, 0]];
+/** Morph B, the jaw's width: by row [y, share] and by column (3 – 9), × JAW_WIDE head radii sideways at morph 1. */
+const JAW_ROWS = [[0.874, 0.6], [0.881, 1], [0.8878, 1], [0.893, 0.9], [0.8962, 0.75], [0.8995, 0.55], [0.9058, 0.3], [0.910, 0.12]];
+const JAW_COLS = [0, 0, 0, 0.25, 0.5, 0.8, 1, 1, 0.8, 0.4], JAW_WIDE = 0.06;
+/** The heights of the head's rings on `hi`: the skull's own, with the face's rows in place of its row at the head's centre. */
+const HEAD_Y = [...SKULL.map((r) => r[0]).filter((y) => y !== 0.931), ...FACE.map((r) => r[0])].filter((y, i, a) => a.indexOf(y) === i).sort((a, b) => a - b);
+const rowOf = (table: number[][], y: number) => table.find((r) => r[0] === y);
+
+/** The head on `hi`: one ring per HEAD_Y height, FACE_COLS on each side, with the face, the ears and the two face morphs. */
+function face(): Piece {
+  const Hd = B.head, C = FACE_COLS.length - 1, n = 2 * C;
+  /** Column of a ring's point j (0 = straight ahead … C = straight behind), and its side (1 = +x). */
+  const col = (j: number) => (j <= C ? j : n - j), side = (j: number) => (j > C ? -1 : 1);
+  const ao = (y: number) => 0.3 * smooth(0.877, 0.823, y) + 0.12 * smooth(0.885, 0.872, y);   // inside the collar, under the jaw
+  const st: Station[] = HEAD_Y.map((y) => {
+    const r = skullAt(y), f = rowOf(FACE, y), shade = rowOf(FACE_AO, y), ear = rowOf(EARS, y), nose = rowOf(NOSE_WIDE, y), jaw = rowOf(JAW_ROWS, y);
+    const wing = rowOf(WINGS, y), inward = rowOf(JAW_IN, y);
+    const pts: P3[] = [], morphA: P3[] = [], morphB: P3[] = [];
+    for (let j = 0; j < n; j++) {
+      const c = col(j), sd = side(j), p = sectionPoint([0, y, 0], r[1], r[2], r[3], r[4], Math.PI / 2 - (FACE_COLS[c] * Math.PI) / 180);
+      let x = c === 0 || c === C ? 0 : p[0], py = y, z = p[2];
+      if (f && c <= 5) z += RELIEF * f[1 + c] * HEAD_R;
+      if (y === MOUTH_Y && c === 3) { x += MOUTH_CORNER[0] * HEAD_R; py += MOUTH_CORNER[1] * HEAD_R; }
+      if (wing && c === 1) x += wing[1] * HEAD_R;
+      if (inward) x -= inward[1] * (JAW_IN_COLS[c] ?? 0) * HEAD_R;
+      if (ear && c === 8) { x += ear[1] * HEAD_R; z -= EAR_BACK * ear[1] * HEAD_R; }
+      pts.push([sd * x, py, z]);
+      morphA.push([sd * (nose && (c === 1 || c === 2) ? nose[c] * HEAD_R : 0), 0, 0]);
+      morphB.push([sd * (jaw ? jaw[1] * (JAW_COLS[c] ?? 0) * JAW_WIDE * HEAD_R : 0), 0, 0]);
+    }
+    return {
+      pts, morphA, morphB, v: mix(Hd, B.torso, 1 - ramp((y - NECK_Y0) / (NECK_Y1 - NECK_Y0)), Hd, ao(y)),
+      ao: (_p: P3, j: number) => (j < 0 ? 0 : (shade?.[1 + col(j)] ?? 0) + (ear ? (col(j) === 7 ? 0.5 : col(j) === 9 ? 0.4 : 0) : 0)),
+      shade: y !== NOSE_BASE[0] ? undefined : (p: P3, nrm: P3): P3 => {
+        if (nrm[1] >= 0 || Math.atan2(Math.abs(p[0]), p[2]) > (NOSE_BASE[1] * Math.PI) / 180) return nrm;
+        const ny = nrm[1] * NOSE_BASE[2], l = Math.hypot(nrm[0], ny, nrm[2]);
+        return [nrm[0] / l, ny / l, nrm[2] / l];
+      },
+    };
+  });
+  return tube(st, { end: CROWN, turn: (j) => j >= C });
+}
+
 function head(hi: boolean): Piece {
-  const n = hi ? 16 : HEAD_LO, Hd = B.head;
+  if (hi) return face();
+  const n = HEAD_LO, Hd = B.head;
   const ao = (y: number) => 0.3 * smooth(0.877, 0.823, y) + 0.12 * smooth(0.901, 0.877, y);   // inside the collar, under the jaw
   const st: Station[] = rows(SKULL, hi).map((r) => ({
     pts: section([0, r[0], 0], r[1], r[2], r[3], r[4], n, true), v: mix(Hd, B.torso, 1 - ramp((r[0] - NECK_Y0) / (NECK_Y1 - NECK_Y0)), Hd, ao(r[0])),
   }));
   return tube(st, { end: CROWN });
 }
-
-/** Head units (head radius 1, origin at the head's centre) → figure space. */
-const hu = (p: P3): P3 => [HEAD[0] + p[0] * HEAD_R, HEAD[1] + p[1] * HEAD_R, HEAD[2] + p[2] * HEAD_R];
 /** A round ring in head units: radius r (z × zs) at height y. */
 const round = (r: number, y: number, n: number, zs = 1) => section(hu([0, y, 0]), r * HEAD_R, r * HEAD_R * zs, r * HEAD_R * zs, 2, n, true);
 /** A small ellipsoid in head units, as a piece on the head. */
@@ -434,12 +558,52 @@ function hair(hi: boolean): Piece[] {
 const hinge = (hi: boolean) => (hi ? [[-1, 0], [-0.5, 0.3], [0, 0.5], [0.5, 0.7], [1, 1]] : [[-1, 0], [0, 0.5], [1, 1]]);
 const ELBOW_IN = 0.004, KNEE_IN = 0.005;
 
+// The hand on `hi` (left; the right mirrors it). It is modelled closed on what it holds: the rig puts the hand's grip
+// point (GRIP: on the forearm's line, half a hand below the wrist) on the rope or the pole, and across most of a pull
+// or a stroke the rope or pole runs through the fist along the hand bone's X (the normal of the arm's bend plane). So the
+// hand's width lies along X, the palm faces backward (− z at rest: down onto a rope held in front, toward the thigh's back
+// on a hanging arm), the fingers curl about X round the grip point, and the wrist is bent back enough for the palm to
+// lie behind the grip point, not through it. A hanging hand is then a loosely closed one. Sizes (L).
+/** The hollow of the fist: nothing of the hand is nearer the grip point than this (a 4.4 cm rope at 1.5 m × 0.85 still clears it). */
+const HOLLOW = 0.018;
+/** The palm below the wrist: [how far below, the back of the hand (z), the palm's face (z), half width]; then where it ends (below, z). */
+const PALM = [[0.018, 0.0200, -0.0040, 0.0225], [0.036, 0.0270, 0.0115, 0.0238], [0.056, 0.0330, 0.0195, 0.0235]], PALM_END = [0.064, 0.0265];
+/** A point of the hand's side profile at x: r from the grip point's line, at angle a (°): 0 toward the back of the hand (+ z), − 90 straight down, ± 180 toward the body's back. */
+const about = (x: number, r: number, a: number): P3 => [x, GRIP[1] + r * Math.sin((a * Math.PI) / 180), GRIP[2] + r * Math.cos((a * Math.PI) / 180)];
+/**
+ * The four fingers as one curled group: from the knuckles (FINGERS[0]°) round under the grip point to the tips of the
+ * longest (FINGERS[1]°), half FINGER_T thick, on a middle line HOLLOW + FINGER_T from the grip point. A section has 12
+ * points: an edge, the four fingers' backs with the three grooves between them, the other edge, three across the pads.
+ */
+const FINGERS = [-18, -158], FINGER_T = 0.0052, FINGER_W = 0.0232;
+/** A section's points: [across (− 1 the forefinger's edge … 1 the little finger's), through (1 the back, − 1 the pad; 0.5 marks a groove), occlusion]. */
+const FINGER_SECTION = [[1, 0, 0.15], [0.75, 1, 0.03], [0.5, 0.5, 0.45], [0.25, 1, 0.03], [0, 0.5, 0.45], [-0.25, 1, 0.03], [-0.5, 0.5, 0.45], [-0.75, 1, 0.03], [-1, 0, 0.15], [-0.6, -1, 0.5], [0, -1, 0.55], [0.6, -1, 0.5]];
+/** How long each finger is, of the longest, by its place across the hand: fore, middle, ring and little finger. */
+const fingerLength = (u: number) => (u <= -0.75 ? 0.92 : u <= -0.25 ? lerp(0.92, 1, (u + 0.75) / 0.5) : u <= 0.25 ? lerp(1, 0.95, (u + 0.25) / 0.5) : u <= 0.75 ? lerp(0.95, 0.8, (u - 0.25) / 0.5) : 0.8);
+/** A point of the finger group: s along the fingers (0 the knuckles … 1 the tips; below 0, inside the palm), u across, v through. */
+function fingerPoint(s: number, u: number, v: number): P3 {
+  const k = clamp01(s), t = FINGER_T * lerp(1, 0.8, k) * (s >= 1 ? 0.7 : 1), w = FINGER_W * lerp(1, 0.92, k);
+  const groove = Math.abs(v) === 0.5 ? (s <= 0 ? 1 : lerp(0.6, 0.25, k)) : v;   // the grooves deepen toward the tips
+  return about(GRIP[0] + u * w, HOLLOW + FINGER_T + groove * t, FINGERS[0] + (FINGERS[1] - FINGERS[0]) * s * (s > 0 ? fingerLength(u) : 1));
+}
+/** The finger group's rings: the knuckles, the two joints, the tips. (It starts at a point inside the palm, FINGER_ROOT.) */
+const FINGER_ROOT = -0.25;
+const fingers = (): Station[] => [0, 0.42, 0.74, 1].map((s) => ({
+  pts: FINGER_SECTION.map(([u, v]) => fingerPoint(s, u, v)), v: on(B.handL), ao: (_p: P3, j: number) => (j < 0 ? 0.3 : FINGER_SECTION[j][2] * (s <= 0 ? 0.5 : 1)),
+}));
+/** The thumb: from inside the heel of the hand at its inner edge, over the grip point and down behind it toward the forefinger's tip. [x from the hand's middle, below the wrist, z, radius] */
+const THUMB = [[-0.016, 0.016, 0.006, 0.0068], [-0.020, 0.0255, -0.004, 0.0066], [-0.021, 0.033, -0.0175, 0.0062], [-0.020, 0.043, -0.0245, 0.0055]];
+const thumbPoint = (x: number, d: number, z: number): P3 => [GRIP[0] + x, WRIST[1] - d, z];
+const THUMB_ENDS = [thumbPoint(-0.014, 0.010, 0.010), thumbPoint(-0.019, 0.050, -0.0262)];
+const thumb = (): Station[] => along(THUMB.map(([x, d, z]) => thumbPoint(x, d, z)), THUMB.map((r) => [r[3], r[3]]), [1, 0, 0], 6).map((pts) => ({ pts, v: on(B.handL, 0.1) }));
+
 /** The ball of the shoulder: the radius of the arm's top about its joint (L: 4 mm more than the rig's upper arm). */
 const SHOULDER_R = 0.032;
 /**
  * An arm: the ball of the shoulder, the sleeve to its hem above the elbow (a lip: the edge turns under and in to the
- * arm), the elbow, the forearm, the wrist and a mitten hand whose fingers curl toward the palm (which faces the body),
- * with a thumb. Above the hem the colour is the upper arm's, below it the forearm's, below the wrist the hand's.
+ * arm), the elbow, the forearm, the wrist and the hand: on `hi` a palm, four fingers as one curled group and a thumb,
+ * closed on the grip point (see HOLLOW); on `lo` a mitten whose fingers curl toward the palm (which faces the body).
+ * Above the hem the colour is the upper arm's, below it the forearm's, below the wrist the hand's.
  * The arm's top is the deltoid: a sphere about the joint, from its top to below its middle, half sunk in the trunk's
  * end. However the arm turns, the trunk meets the same sphere, so the shoulder keeps its shape and nothing comes
  * through anything; below the ball the sleeve tapers to the upper arm. (The shoulder is not blended.)
@@ -448,7 +612,7 @@ function arm(hi: boolean, side: number): Piece[] {
   const n = hi ? 10 : 6, T = sided(side), U = B.upperArmL, F = B.foreArmL, Hn = B.handL;
   const [sx, sy] = SHOULDER, ey = ELBOW[1], wy = WRIST[1], up = BAND * (sy - ey), down = BAND * (ey - wy);
   const ring = (y: number, rx: number, zf = rx, zb = rx, e = 2) => section([sx, y, 0], rx, zf, zb, e, n, false);
-  /** Fingers curl ~30° toward the palm (−x on the left) below the knuckles. */
+  /** `lo`: the mitten's fingers curl ~30° toward the palm (−x on the left) below the knuckles. */
   const pivot = wy - 0.045, curl = (p: P3): P3 => {
     if (p[1] >= pivot) return p;
     const dy = p[1] - pivot, x = p[0] - sx, phi = 0.52 * Math.min(1, -dy / 0.055);
@@ -470,18 +634,20 @@ function arm(hi: boolean, side: number): Piece[] {
   }
   if (hi) for (const [d, r] of [[0.05, 0.0234], [0.095, 0.0212]]) st.push({ pts: ring(ey - d, r), v: on(F) });
   st.push({ pts: ring(wy + down, 0.017), v: mix(F, Hn, 0, F) });
-  st.push({ pts: ring(wy, 0.0128, 0.0172, 0.0172, 2.4), v: mix(F, Hn, 1, F), split: 'color', v2: on(Hn, 0.15) });
-  // Hand: [below the wrist, half thickness, half width, lo]
-  for (const [d, t, w] of rows([[0.02, 0.0118, 0.022, 0], [0.045, 0.012, 0.0255, 0], [0.06, 0.011, 0.025, -1], [0.07, 0.0105, 0.024, 0], [0.089, 0.0082, 0.018, 0]], hi)) {
-    st.push({ pts: ring(wy - d, t, w, w, 2.6).map(curl), v: on(Hn, 0.15 * smooth(0.035, 0, d)) });
+  const start: P3 = [sx, sy + SHOULDER_R, 0];
+  if (!hi) {
+    // `lo`: a mitten, its palm toward the body. Hand: [below the wrist, half thickness, half width]
+    st.push({ pts: ring(wy, 0.0128, 0.0172, 0.0172, 2.4), v: mix(F, Hn, 1, F), split: 'color', v2: on(Hn, 0.15) });
+    st.push({ pts: ring(wy - 0.06, 0.011, 0.025, 0.025, 2.6).map(curl), v: on(Hn) });
+    return [T(st, { start, end: curl([sx, wy - 0.0985, 0]) })];
   }
-  const out = [T(st, { start: [sx, sy + SHOULDER_R, 0], end: curl([sx, wy - 0.0985, 0]) })];
-  if (hi) {
-    // Thumb: from inside the front edge of the palm, forward and down.
-    const path: P3[] = [[sx - 0.002, wy - 0.014, 0.009], [sx - 0.006, wy - 0.03, 0.024], [sx - 0.01, wy - 0.046, 0.03]];
-    out.push(T(along(path, [[0.0072, 0.0072], [0.0068, 0.0068], [0.0058, 0.0058]], [1, 0, 0], 6).map((pts) => ({ pts, v: on(Hn, 0.1) })), { start: [sx - 0.001, wy - 0.008, 0.004], end: [sx - 0.012, wy - 0.056, 0.03] }));
+  // `hi`: the wrist is flat the way the palm lies, then the palm; fingers and thumb are pieces of their own.
+  st.push({ pts: ring(wy, 0.0172, 0.0128, 0.0128, 2.4), v: mix(F, Hn, 1, F), split: 'color', v2: on(Hn, 0.15) });
+  for (const [d, back, palm, w] of PALM) {
+    const c = (back + palm) / 2, t = (back - palm) / 2;
+    st.push({ pts: section([sx, wy - d, c], w, t, t, 2.6, n, false), v: on(Hn), ao: (p) => 0.3 * smooth(c, c - t, p[2]) + 0.15 * smooth(0.03, 0, d) });
   }
-  return out;
+  return [T(st, { start, end: [sx, wy - PALM_END[0], PALM_END[1]] }), T(fingers(), { start: fingerPoint(FINGER_ROOT, 0, 0), end: fingerPoint(1.07, -0.25, 0) }), T(thumb(), { start: THUMB_ENDS[0], end: THUMB_ENDS[1] })];
 }
 
 /** The bare lower leg's ring where a trouser hem closes onto it, inside the cuff; and the ankle's top, where the foot begins. */
@@ -565,6 +731,10 @@ function leg(hi: boolean, side: number): Piece[] {
 export function buildBody(detail: Detail): THREE.BufferGeometry {
   const hi = detail === 'hi';
   const pieces = [trunk(hi), tail(hi), skirt(hi), head(hi), ...arm(hi, 1), ...arm(hi, -1), ...leg(hi, 1), ...leg(hi, -1), ...hats(hi), ...hair(hi)];
+  // Morph offsets: only the face has any; where one piece carries them, the others carry zeros (one merged attribute).
+  if (pieces.some((p) => p.g.getAttribute('morphA'))) for (const { g } of pieces) for (const name of ['morphA', 'morphB']) {
+    if (!g.getAttribute(name)) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3), 3));
+  }
   const merged = mergeGeometries(pieces.map((p) => p.g), false)!;
   // skinGeometry visits the vertices once each, in order: hand each its own record.
   const verts = pieces.flatMap((p) => p.verts.map((v) => ({ v, opt: p.opt })));
