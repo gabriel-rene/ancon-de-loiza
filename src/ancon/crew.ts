@@ -30,6 +30,8 @@ export interface ActorFrame {
   pose: PoseInput;
   /** Figure-local hand targets (pose.handL / handR point at these when set). */
   handL: V3; handR: V3;
+  /** Figure-local direction of what the hands hold (the rope's tangent, the pole's axis); pose.gripL / gripR point at it when set. */
+  grip: V3;
   hasPole: boolean; poleTop: V3; poleTip: V3;
 }
 export interface ActorCtx {
@@ -81,13 +83,18 @@ function blendIn(f: ActorFrame, from: PoseKind, since: number, fromPhase?: numbe
 }
 
 export const createActorFrame = (): ActorFrame => ({
-  visible: true, pos: [0, 0, 0], yaw: 0, pose: { kind: 'stand', phase: 0 }, handL: [0, 0, 0], handR: [0, 0, 0],
+  visible: true, pos: [0, 0, 0], yaw: 0, pose: { kind: 'stand', phase: 0 }, handL: [0, 0, 0], handR: [0, 0, 0], grip: [1, 0, 0],
   hasPole: false, poleTop: [0, 0, 0], poleTip: [0, 0, 0],
 });
 
 const set3 = (o: V3, x: number, y: number, z: number) => { o[0] = x; o[1] = y; o[2] = z; return o; };
 /** Yaw that faces deck direction (dx, dz). */
 export const faceDir = (dx: number, dz: number) => Math.atan2(dx, dz);
+/** Deck direction → figure-local for a figure facing `yaw`. */
+function dirToFigure(dx: number, dy: number, dz: number, yaw: number, out: V3): V3 {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return set3(out, dx * c - dz * s, dy, dx * s + dz * c);
+}
 /** Deck point → figure-local for a figure at `pos` facing `yaw`. */
 export function toFigure(p: V3, pos: V3, yaw: number, out: V3): V3 {
   const dx = p[0] - pos[0], dz = p[2] - pos[2], c = Math.cos(yaw), s = Math.sin(yaw);
@@ -284,6 +291,8 @@ function applyShape(s: PoleShape, f: ActorFrame) {
   onPole(set3(hR, s.hr[0], s.hr[1], s.hr[2]), s.tip, dx / n, dy / n, dz / n);
   f.pose.handL = toFigure(hL, f.pos, f.yaw, f.handL);
   f.pose.handR = toFigure(hR, f.pos, f.yaw, f.handR);
+  // Both fists close round the pole, the hollow's sense up the pole (tip → top: it never flips).
+  f.pose.gripL = f.pose.gripR = dirToFigure(dx / n, dy / n, dz / n, f.yaw, f.grip);
 }
 
 // ---- rope haulers ----
@@ -313,6 +322,10 @@ function hauler(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f: Ac
   f.pose.kind = 'haul'; f.pose.phase = phi;
   f.pose.handL = toFigure(ropeHand(phi, st.travel, x, side, L, hL), f.pos, f.yaw, f.handL);
   f.pose.handR = toFigure(ropeHand(fract(phi + 0.5), st.travel, x, side, L, hR), f.pos, f.yaw, f.handR);
+  // The fists close round the rope (it runs along deck x), in the sense that keeps each palm on its side: forward for
+  // the haulers to port of it, back for those to starboard (L: the sense with the least wrist twist over a leg).
+  const g = dirToFigure(1, 0, 0, f.yaw, f.grip), sg = (g[2] < 0 ? -1 : 1) * side;
+  f.pose.gripL = f.pose.gripR = set3(g, g[0] * sg, g[1] * sg, g[2] * sg);
   // Taking hold and letting go: the haul blends in from the stand (the hands from where they hang to the rope) after
   // the effort passes HOLD at cast-off, and back out before it falls below it again while docking.
   const T = spec.timings, tau = st.tLeg;
@@ -552,6 +565,7 @@ export function actorFrame(a: Actor, st: CrossingState, clock: number, ctx: Acto
   out.visible = true; out.hasPole = false; out.pose.phase = 0; set3(out.handL, 0, 0, 0); set3(out.handR, 0, 0, 0);
   out.pose.handL = undefined; out.pose.handR = undefined; out.pose.lean = undefined;
   out.pose.from = undefined; out.pose.mix = undefined; out.pose.fromPhase = undefined; out.pose.fromHandsFree = undefined;
+  out.pose.gripL = undefined; out.pose.gripR = undefined; set3(out.grip, 1, 0, 0);
   // Idle motion (breathing, weight drift, head turns) runs on the crossing clock, de-synchronised per person.
   out.pose.t = clock; out.pose.seed = actorSeed(a);
   if (a.role === 'hauler') hauler(a, st, clock, ctx, out);

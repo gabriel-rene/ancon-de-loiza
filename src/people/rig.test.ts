@@ -349,3 +349,55 @@ describe('pose blends', () => {
     }
   });
 });
+
+// ---- Look task 15 (R21): the fist closes along the rope and the poles --------------------------------------------
+describe('grip direction', () => {
+  const unit = (v: V3): V3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+  const GRIPS: V3[] = [[1, 0, 0], unit([0.3, 0.2, 1]), unit([0, 1, 0.2]), unit([-0.7, 0.1, 0.7])];
+  test('with a target and a grip direction the hand\'s X lies along it and the grip point stays on the target', () => {
+    let checked = 0;
+    for (const kind of KINDS) for (let i = 0; i < 20; i++) for (const g of GRIPS) {
+      const base = inputAt(kind, i * 0.05, true), p = poseFigure(body, { ...base, gripL: g, gripR: g }, createFigurePose());
+      const P = proportions(body);
+      for (const [n, t, h, sh] of [['handL', base.handL!, p.handL, 'upperArmL'], ['handR', base.handR!, p.handR, 'upperArmR']] as const) {
+        const m = mat(p, n), x = new THREE.Vector3().setFromMatrixColumn(m, 0).normalize();
+        const fore = new THREE.Vector3(...h).sub(at(p, n === 'handL' ? 'foreArmL' : 'foreArmR', 0, 0, 0)).normalize();
+        if (fore.clone().cross(new THREE.Vector3(...g)).length() < 0.1) continue;   // a rod along the forearm (rig.ts GRIP_SIN1): the hand keeps the limb's roll
+        expect(Math.abs(x.dot(new THREE.Vector3(...g))), `${kind} ${i} ${n}`).toBeGreaterThanOrEqual(0.999);
+        expect(at(p, n, 0, -0.5, 0).distanceTo(new THREE.Vector3(...h)), `${kind} ${i} ${n} grip point`).toBeLessThan(1e-6);   // (parts are float32)
+        if (dist(t, at(p, sh, 0, 0, 0).toArray() as V3) < P.upperArm + P.foreArm - 1e-3) expect(dist(h, t)).toBeLessThan(1e-9);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  });
+  test('without a grip direction every pose is bit for bit what it was before (hash of the parts at 27775ad)', () => {
+    const g = createHash('sha1');
+    for (const kind of KINDS) for (const dress of [false, true]) for (let i = 0; i < 20; i++) {
+      const ph = i * 0.05, tg = { handL: [0.15, 1.05 + 0.15 * Math.sin(6 * ph), 0.45] as V3, handR: [-0.12, 1.1 + 0.1 * Math.cos(5 * ph), 0.5] as V3 };
+      for (const inp of [{ kind, phase: ph, t: ph * 7, seed: 3 }, { kind, phase: ph, t: ph * 7, seed: 3, ...tg }, { kind, phase: ph, from: 'stand' as PoseKind, mix: ph, fromHandsFree: true, ...tg }])
+        g.update(Buffer.from(poseFigure({ height: 1.7, build: 1, dress }, inp, createFigurePose()).parts.buffer));
+    }
+    expect(g.digest('hex').slice(0, 16)).toBe('180e26dc5479e118');
+  });
+  test('a grip direction without a target, or with a free hand at mix 0, changes nothing', () => {
+    const g: V3 = [1, 0, 0];
+    for (const kind of KINDS) {
+      const a = poseFigure(body, inputAt(kind, 0.3, false), createFigurePose()), b = poseFigure(body, { ...inputAt(kind, 0.3, false), gripL: g, gripR: g }, createFigurePose());
+      expect(Array.from(b.parts)).toEqual(Array.from(a.parts));
+      const t = inputAt(kind, 0.3, true), free = { ...t, from: 'stand' as PoseKind, mix: 0, fromHandsFree: true };
+      expect(Array.from(poseFigure(body, { ...free, gripL: g, gripR: g }, createFigurePose()).parts)).toEqual(Array.from(poseFigure(body, free, createFigurePose()).parts));
+    }
+  });
+  test('as a target blends in from a free hand the hand turns to the grip direction with the same mix, a little per step', () => {
+    const g: V3 = [1, 0, 0];
+    let prev: THREE.Vector3 | null = null;
+    for (let i = 0; i <= 50; i++) {
+      const p = poseFigure(body, { ...inputAt('haul', 0.3, true), from: 'stand', mix: i / 50, fromHandsFree: true, gripL: g, gripR: g }, createFigurePose());
+      const x = new THREE.Vector3().setFromMatrixColumn(mat(p, 'handL'), 0).normalize();
+      if (prev) expect(x.dot(prev)).toBeGreaterThan(Math.cos((15 * Math.PI) / 180));
+      if (i === 50) expect(Math.abs(x.x)).toBeGreaterThanOrEqual(0.999);
+      prev = x;
+    }
+  });
+});

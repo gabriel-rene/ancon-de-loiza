@@ -249,10 +249,12 @@ describe('pose blends', () => {
   // Two allowances (Look task 15 report, concerns): (1) the elbows (the forearms' origins) are left out: where a hand
   // target passes close to the IK hint's line or to the shoulder (a pole grip in the turn at the end of a stroke, a rope
   // hand as the hauler turns back while docking), the two-bone IK swings the elbow round the arm within a frame or two;
-  // that is the IK's swivel, not a switch of pose kind. (2) A walking foot moves up to about twice the body's speed, and
+  // that is the IK's swivel, not a switch of pose kind; in those samples the wrists (the hands' origins) ride the forearm. (2) A walking foot moves up to about twice the body's speed, and
   // the polers run back through the recovery (≈ 3.6 m/s on the long 1840 / 1900 decks): the bound is 0.12 m plus 1.5 ×
   // the figure's own travel in that sample, which is the plain 0.12 m wherever the figure stands still (every hauler,
-  // every switch into or out of a stand).
+  // every switch into or out of a stand). (3) A gripping hand's origin is its wrist, a hand's length from the grip point
+  // on the pole: where the forearm swings through the pole's line the fist turns over round the grip point (rig.ts
+  // GRIP_SIN0..1) and the wrist with it; those samples (a few a stroke) are left out for that hand.
   const ELBOWS = new Set([PART_INDEX.foreArmL, PART_INDEX.foreArmR]);
   test('every hauler, poler and helmsman over a full leg at 60 Hz: no part origin (but the IK elbows) moves more than 0.12 m (+ 1.5 × its own travel) between samples', () => {
     const fp = createFigurePose();
@@ -260,23 +262,34 @@ describe('pose blends', () => {
       const s = setup(id);
       for (const a of s.actors.filter((x) => x.role !== 'passenger')) {
         const body = { height: a.look.height, build: a.look.build, dress: a.look.dress };
-        let prev: number[] | null = null, prevPos: V3 = [0, 0, 0], worst = 0, at = '';
+        let prev: number[] | null = null, prevPos: V3 = [0, 0, 0], worst = 0, at = '', prevAlong = [false, false];
         for (let k = 0; k <= 60 * L; k++) {
           const c = k / 60, f = frame(s, a, c), cur: number[] = [];
           poseFigure(body, f.pose, fp);
+          // (3) a gripping hand whose forearm swings through the pole's line (rig.ts GRIP_SIN1) turns over round its grip point
+          const along = (['L', 'R'] as const).map((sd) => {
+            const g = sd === 'L' ? f.pose.gripL : f.pose.gripR, o = PART_INDEX[`foreArm${sd}`] * 16;
+            if (!g || !f.pose.handL) return false;
+            const ax = [fp.parts[o + 4], fp.parts[o + 5], fp.parts[o + 6]], al = Math.hypot(...ax), gl = Math.hypot(...g);
+            return Math.hypot(ax[1] * g[2] - ax[2] * g[1], ax[2] * g[0] - ax[0] * g[2], ax[0] * g[1] - ax[1] * g[0]) / (al * gl) < 0.1;
+          });
           for (const n of PARTS) {
             const o = PART_INDEX[n] * 16 + 12;
             cur.push(...toDeck([fp.parts[o], fp.parts[o + 1], fp.parts[o + 2]], f));
           }
           if (prev) {
             const bound = 0.12 + 1.5 * Math.hypot(f.pos[0] - prevPos[0], f.pos[2] - prevPos[2]);
+            const moved = (n: number) => Math.hypot(cur[3 * n] - prev![3 * n], cur[3 * n + 1] - prev![3 * n + 1], cur[3 * n + 2] - prev![3 * n + 2]);
+            const swivel = [moved(PART_INDEX.foreArmL) > 0.12, moved(PART_INDEX.foreArmR) > 0.12];
             for (let j = 0; j < cur.length; j += 3) {
               if (ELBOWS.has(j / 3)) continue;
+              if ((j / 3 === PART_INDEX.handL && swivel[0]) || (j / 3 === PART_INDEX.handR && swivel[1])) continue;   // the wrist rides the swivelling forearm
+              if ((j / 3 === PART_INDEX.handL && (along[0] || prevAlong[0])) || (j / 3 === PART_INDEX.handR && (along[1] || prevAlong[1]))) continue;
               const d = Math.hypot(cur[j] - prev[j], cur[j + 1] - prev[j + 1], cur[j + 2] - prev[j + 2]) - bound + 0.12;
               if (d > worst) { worst = d; at = `${PARTS[j / 3]} @${c.toFixed(3)}`; }
             }
           }
-          prev = cur; prevPos = [...f.pos];
+          prev = cur; prevPos = [...f.pos]; prevAlong = along;
         }
         expect(worst, `${id} ${a.role}${a.index}: ${at}`).toBeLessThanOrEqual(0.12);
       }
@@ -297,5 +310,70 @@ describe('pose blends', () => {
       }
     }
     expect(POSE_BLEND_S).toBe(0.4);
+  });
+});
+
+// ---- Look task 15 (R21): the fists close along the rope and the poles --------------------------------------------
+import * as THREE from 'three';
+
+describe('grip', () => {
+  const WORKING: EraId[] = ['1821', '1840', '1900', '1925', '1935', '1975', '1984'];
+  const deg = (r: number) => (r * 180) / Math.PI, col = (m: THREE.Matrix4, i: number) => new THREE.Vector3().setFromMatrixColumn(m, i).normalize();
+  // rig.ts GRIP_SIN1: a rod within asin 0.1 (≈ 6°) of the forearm and the hand falls back to the limb's roll (it cannot close
+  // across a rod along the arm); samples there, or swinging into or out of there, are counted, not held to the 2° / 15°.
+  const ALONG = 0.1;
+  test('every hauler, poler and helmsman over a full leg at 60 Hz: the fists lie along the rope / pole (≤ 2°) while they hold, turn ≤ 15° a sample, the wrist twists ≤ 70°', () => {
+    const fp = createFigurePose(), hm = new THREE.Matrix4(), fm = new THREE.Matrix4();
+    for (const id of WORKING) {
+      const s = setup(id);
+      for (const a of s.actors.filter((x) => x.role !== 'passenger')) {
+        const body = { height: a.look.height, build: a.look.build, dress: a.look.dress }, tag = `${id} ${a.role}${a.index}`;
+        let all = 0, closed = 0, along = 0, swivels = 0, worst = 0, turn = 0, twist = 0;
+        const prevX: (THREE.Vector3 | null)[] = [null, null], prevEl: (THREE.Vector3 | null)[] = [null, null], prevAlong = [true, true];
+        for (let k = 0; k <= 60 * L; k++) {
+          const c = k / 60, f = frame(s, a, c);
+          poseFigure(body, f.pose, fp);
+          const holds = f.visible && f.pose.handL !== undefined && f.pose.gripL !== undefined && !(f.pose.fromHandsFree && (f.pose.mix ?? 1) < 1);
+          const grip = f.pose.gripL ? new THREE.Vector3(...f.pose.gripL).normalize() : null;
+          (['L', 'R'] as const).forEach((sd, i) => {
+            hm.fromArray(fp.parts, PART_INDEX[`hand${sd}`] * 16); fm.fromArray(fp.parts, PART_INDEX[`foreArm${sd}`] * 16);
+            const x = col(hm, 0), fa = col(fm, 1), el = new THREE.Vector3().setFromMatrixPosition(fm);
+            const hx = x.clone().addScaledVector(fa, -x.dot(fa)).normalize();
+            twist = Math.max(twist, deg(Math.acos(Math.min(1, col(fm, 0).dot(hx)))));
+            const isAlong = !grip || fa.clone().cross(grip).length() < ALONG, swivel = !!prevEl[i] && el.distanceTo(prevEl[i]!) > 0.12;
+            if (holds) {
+              all++;
+              if (isAlong) along++;
+              else { closed++; worst = Math.max(worst, deg(Math.acos(Math.min(1, Math.abs(x.dot(grip!)))))); }
+              if (swivel) swivels++;
+              if (prevX[i] && !isAlong && !prevAlong[i] && !swivel) turn = Math.max(turn, deg(Math.acos(Math.min(1, x.dot(prevX[i]!)))));
+            }
+            prevX[i] = holds ? x : null; prevEl[i] = el; prevAlong[i] = isAlong;
+          });
+        }
+        if (process.env.GRIP_LOG) console.log('GRIP', tag, { all, closed, along, swivels, worst: +worst.toFixed(2), turn: +turn.toFixed(1), twist: +twist.toFixed(1) });
+        expect(closed, tag).toBeGreaterThan(0.85 * all);
+        expect(worst, `${tag} off the rod`).toBeLessThanOrEqual(2);
+        expect(turn, `${tag} turn`).toBeLessThanOrEqual(15);
+        expect(twist, `${tag} wrist twist`).toBeLessThanOrEqual(70.01);   // (float32 parts)
+      }
+    }
+  });
+  test('a hauler\'s fists close round the rope in the sense that keeps each palm on its side, the same all leg (no flips)', () => {
+    for (const id of ['1935', '1975'] as EraId[]) {
+      const s = setup(id);
+      for (const a of s.actors.filter((x) => x.role === 'hauler')) {
+        let first: V3 | null = null;
+        for (let c = 0; c <= L; c += 0.25) {
+          const f = frame(s, a, c);
+          if (!f.pose.gripL) continue;
+          const deckX = toDeck(f.pose.gripL, f)[0] - toDeck([0, 0, 0], f)[0];
+          expect(Math.abs(deckX), `${id} hauler${a.index} @${c}`).toBeGreaterThan(0.999);
+          first ??= [Math.sign(deckX), 0, 0];
+          expect(Math.sign(deckX)).toBe(first[0]);
+        }
+        expect(first, `${id} hauler${a.index} holds`).not.toBeNull();
+      }
+    }
   });
 });
