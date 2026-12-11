@@ -19,8 +19,8 @@ import { createFigurePose, PART_INDEX as B, restFigure, SKIRT_LAP } from './rig'
  *    A shoulder is the arm's own top, a ball about the joint, half sunk in the trunk's end: the trunk ends inside
  *    the ball and takes its normals there, and nothing of the trunk lies over the arm.
  *  - Arm, leg: one loft each, blended across the elbow / knee and into the hand / foot (± 12 % of the segment).
- *    The near hand (`hi`) is a palm, four fingers as one curled group and a thumb, closed round the rig's grip point;
- *    the far hand (`lo`) is a mitten.
+ *    The near hand (`hi`) is one solid loose fist (a palm, four fingers as one curled group, a thumb, the inside
+ *    filled) closed round the rig's grip point, its hollow along GRIP_AXIS; the far hand (`lo`) is a mitten.
  *  - Head and neck: one loft on `head`; the base of the neck, inside the collar, blends into `torso`. On `hi` the
  *    head carries a simple face (brow, eye sockets, nose, mouth line, chin, jaw, ears: planes and shadow) and the two
  *    face morphs, `morphA` (the nose's width) and `morphB` (the jaw's); `lo` is a plain egg and its morphs are zero.
@@ -558,51 +558,74 @@ function hair(hi: boolean): Piece[] {
 const hinge = (hi: boolean) => (hi ? [[-1, 0], [-0.5, 0.3], [0, 0.5], [0.5, 0.7], [1, 1]] : [[-1, 0], [0, 0.5], [1, 1]]);
 const ELBOW_IN = 0.004, KNEE_IN = 0.005;
 
-// The hand on `hi` (left; the right mirrors it). It is modelled closed on what it holds: the rig puts the hand's grip
-// point (GRIP: on the forearm's line, half a hand below the wrist) on the rope or the pole, and across most of a pull
-// or a stroke the rope or pole runs through the fist along the hand bone's X (the normal of the arm's bend plane). So the
-// hand's width lies along X, the palm faces backward (− z at rest: down onto a rope held in front, toward the thigh's back
-// on a hanging arm), the fingers curl about X round the grip point, and the wrist is bent back enough for the palm to
-// lie behind the grip point, not through it. A hanging hand is then a loosely closed one. Sizes (L).
-/** The hollow of the fist: nothing of the hand is nearer the grip point than this (a 4.4 cm rope at 1.5 m × 0.85 still clears it). */
-const HOLLOW = 0.018;
+// The hand on `hi` (left; the right mirrors it): one solid, loosely closed fist. It is modelled closed on what it
+// holds: the rig puts the hand's grip point on the rope or the pole, which then runs through the middle of the fist
+// along GRIP_AXIS. The hand's width lies along the bone's X, the palm is on the + z side of the grip point (at rest:
+// the palm faces backward; on a rope held in front, down onto it), the wrist bent back enough for the palm to lie
+// beside the grip point, not through it. The fingers leave the palm at the knuckles, go round under the grip point,
+// up its − z side and over the top until their tips press into the palm; the thumb lies over them; the inside of the
+// curl is filled, so nothing shows through an empty hand from any side. Sizes (L).
+/**
+ * The fist's hollow in the hand bone's unit space (the same for both hands): a rope or a pole held in the fist runs
+ * along `dir` (the bone's X: across the palm, under the knuckles) through `at`, the rig's grip point (`handL` / `handR`:
+ * on the forearm's line, half a hand below the wrist). The palm lies on the + Z side of that line, the fingers go round
+ * under it and up the − Z side.
+ */
+export const GRIP_AXIS: { at: readonly [number, number, number]; dir: readonly [number, number, number] } = { at: [0, -0.5, 0], dir: [1, 0, 0] };
+/** The occlusion of the skin that fills the inside of the fist (`fill`): no other skin of the hand is this dark. */
+export const FIST_FILL_AO = 0.8;
+/** The hollow of the fist: no finger is nearer the grip point than this. At 1.74 m it is 2.2 cm, the ferry rope's radius: the rope touches the fingers. */
+const HOLLOW = 0.0125;
 /** The palm below the wrist: [how far below, the back of the hand (z), the palm's face (z), half width]; then where it ends (below, z). */
-const PALM = [[0.018, 0.0200, -0.0040, 0.0225], [0.036, 0.0270, 0.0115, 0.0238], [0.056, 0.0330, 0.0195, 0.0235]], PALM_END = [0.064, 0.0265];
-/** A point of the hand's side profile at x: r from the grip point's line, at angle a (°): 0 toward the back of the hand (+ z), − 90 straight down, ± 180 toward the body's back. */
+const PALM = [[0.016, 0.0205, -0.0050, 0.0222], [0.034, 0.0265, 0.0075, 0.0236], [0.054, 0.0285, 0.0125, 0.0234]], PALM_END = [0.062, 0.0225];
+/** A point of the hand's side profile at x: r from the grip point's line, at angle a (°): 0 toward the back of the hand (+ z), − 90 straight down, ± 180 toward the body's back, − 270 up toward the wrist. */
 const about = (x: number, r: number, a: number): P3 => [x, GRIP[1] + r * Math.sin((a * Math.PI) / 180), GRIP[2] + r * Math.cos((a * Math.PI) / 180)];
 /**
- * The four fingers as one curled group: from the knuckles (FINGERS[0]°) round under the grip point to the tips of the
- * longest (FINGERS[1]°), half FINGER_T thick, on a middle line HOLLOW + FINGER_T from the grip point. A section has 12
- * points: an edge, the four fingers' backs with the three grooves between them, the other edge, three across the pads.
+ * The four fingers as one curled group: from the knuckles (FINGERS[0]°) round the grip point to where the tips of the
+ * longest press into the palm (FINGERS[1]°), half FINGER_T thick, on a middle line HOLLOW + FINGER_T from the grip
+ * point, bent at FINGER_JOINTS (the knuckles, four bends, the tips). A section has 12 points: an edge, the four
+ * fingers' backs with the three grooves between them, the other edge, three across the pads.
  */
-const FINGERS = [-18, -158], FINGER_T = 0.0052, FINGER_W = 0.0232;
+const FINGERS = [-25, -285], FINGER_T = 0.006, FINGER_W = 0.0232, FINGER_JOINTS = [0, 0.2, 0.4, 0.6, 0.8, 1];
 /** A section's points: [across (− 1 the forefinger's edge … 1 the little finger's), through (1 the back, − 1 the pad; 0.5 marks a groove), occlusion]. */
-const FINGER_SECTION = [[1, 0, 0.15], [0.75, 1, 0.03], [0.5, 0.5, 0.45], [0.25, 1, 0.03], [0, 0.5, 0.45], [-0.25, 1, 0.03], [-0.5, 0.5, 0.45], [-0.75, 1, 0.03], [-1, 0, 0.15], [-0.6, -1, 0.5], [0, -1, 0.55], [0.6, -1, 0.5]];
-/** How long each finger is, of the longest, by its place across the hand: fore, middle, ring and little finger. */
-const fingerLength = (u: number) => (u <= -0.75 ? 0.92 : u <= -0.25 ? lerp(0.92, 1, (u + 0.75) / 0.5) : u <= 0.25 ? lerp(1, 0.95, (u + 0.25) / 0.5) : u <= 0.75 ? lerp(0.95, 0.8, (u - 0.25) / 0.5) : 0.8);
+const FINGER_SECTION = [[1, 0, 0.15], [0.75, 1, 0.03], [0.5, 0.5, 0.5], [0.25, 1, 0.03], [0, 0.5, 0.5], [-0.25, 1, 0.03], [-0.5, 0.5, 0.5], [-0.75, 1, 0.03], [-1, 0, 0.15], [-0.6, -1, 0.5], [0, -1, 0.55], [0.6, -1, 0.5]];
+/** How far round each finger goes, of the longest, by its place across the hand: fore, middle, ring and little finger. */
+const fingerLength = (u: number) => (u <= -0.75 ? 0.97 : u <= -0.25 ? lerp(0.97, 1, (u + 0.75) / 0.5) : u <= 0.25 ? lerp(1, 0.98, (u + 0.25) / 0.5) : u <= 0.75 ? lerp(0.98, 0.93, (u - 0.25) / 0.5) : 0.93);
 /** A point of the finger group: s along the fingers (0 the knuckles … 1 the tips; below 0, inside the palm), u across, v through. */
 function fingerPoint(s: number, u: number, v: number): P3 {
-  const k = clamp01(s), t = FINGER_T * lerp(1, 0.8, k) * (s >= 1 ? 0.7 : 1), w = FINGER_W * lerp(1, 0.92, k);
-  const groove = Math.abs(v) === 0.5 ? (s <= 0 ? 1 : lerp(0.6, 0.25, k)) : v;   // the grooves deepen toward the tips
-  return about(GRIP[0] + u * w, HOLLOW + FINGER_T + groove * t, FINGERS[0] + (FINGERS[1] - FINGERS[0]) * s * (s > 0 ? fingerLength(u) : 1));
+  const k = clamp01(s), t = FINGER_T * lerp(1, 0.85, k), w = FINGER_W * lerp(1, 0.92, k);
+  const through = Math.abs(v) === 0.5 ? lerp(0.5, 0.15, k) : v === 1 && s === 0 ? 1.15 : v;   // the grooves deepen toward the tips; the knuckles stand out
+  return about(GRIP[0] + u * w, HOLLOW + FINGER_T + through * t, FINGERS[0] + (FINGERS[1] - FINGERS[0]) * s * (s > 0 ? fingerLength(u) : 1));
 }
-/** The finger group's rings: the knuckles, the two joints, the tips. (It starts at a point inside the palm, FINGER_ROOT.) */
-const FINGER_ROOT = -0.25;
-const fingers = (): Station[] => [0, 0.42, 0.74, 1].map((s) => ({
+/** The finger group's rings. (It starts at a point inside the palm, FINGER_ROOT, and ends at one inside it, FINGER_END.) */
+const FINGER_ROOT = -0.2, FINGER_END = 1.06;
+const fingers = (): Station[] => FINGER_JOINTS.map((s) => ({
   pts: FINGER_SECTION.map(([u, v]) => fingerPoint(s, u, v)), v: on(B.handL), ao: (_p: P3, j: number) => (j < 0 ? 0.3 : FINGER_SECTION[j][2] * (s <= 0 ? 0.5 : 1)),
 }));
-/** The thumb: from inside the heel of the hand at its inner edge, over the grip point and down behind it toward the forefinger's tip. [x from the hand's middle, below the wrist, z, radius] */
-const THUMB = [[-0.016, 0.016, 0.006, 0.0068], [-0.020, 0.0255, -0.004, 0.0066], [-0.021, 0.033, -0.0175, 0.0062], [-0.020, 0.043, -0.0245, 0.0055]];
+/** The thumb: from inside the heel of the hand at its inner edge, out over the top of the curled fingers and down across the forefinger, pressed a little into them. [x from the hand's middle, below the wrist, z, radius] */
+const THUMB = [[-0.015, 0.014, 0.004, 0.0072], [-0.0205, 0.0245, -0.0105, 0.0070], [-0.0175, 0.038, -0.0248, 0.0064], [-0.011, 0.050, -0.0275, 0.0058]];
 const thumbPoint = (x: number, d: number, z: number): P3 => [GRIP[0] + x, WRIST[1] - d, z];
-const THUMB_ENDS = [thumbPoint(-0.014, 0.010, 0.010), thumbPoint(-0.019, 0.050, -0.0262)];
+const THUMB_ENDS = [thumbPoint(-0.013, 0.008, 0.008), thumbPoint(-0.0085, 0.0545, -0.0266)];
 const thumb = (): Station[] => along(THUMB.map(([x, d, z]) => thumbPoint(x, d, z)), THUMB.map((r) => [r[3], r[3]]), [1, 0, 0], 6).map((pts) => ({ pts, v: on(B.handL, 0.1) }));
+/**
+ * The inside of the curl, filled: a plug along the hollow, dark as the inside of a closed hand is. [x from the hand's
+ * middle, radius]: its two ends are flat discs set a little into the fist's two sides (their normals along the hollow:
+ * a flat, shaded middle inside the curled fingers' rim); between them its wall stays inside the fingers. A rope through
+ * the fist runs through it.
+ */
+const FILL = [[-0.018, 0.016], [-0.014, 0.0145], [0.014, 0.0145], [0.018, 0.016]];
+const fillEnd = (e: number): P3 => [GRIP[0] + e * FILL[3][0], GRIP[1], GRIP[2]];
+const fill = (): Station[] => along(FILL.map(([x]): P3 => [GRIP[0] + x, GRIP[1], GRIP[2]]), FILL.map(([, r]) => [r, r]), [0, 1, 0], 8).map((pts, i) => ({
+  pts, v: on(B.handL, FIST_FILL_AO), shade: i === 0 || i === FILL.length - 1 ? (): P3 => [Math.sign(FILL[i][0]), 0, 0] : undefined,
+}));
 
 /** The ball of the shoulder: the radius of the arm's top about its joint (L: 4 mm more than the rig's upper arm). */
 const SHOULDER_R = 0.032;
 /**
  * An arm: the ball of the shoulder, the sleeve to its hem above the elbow (a lip: the edge turns under and in to the
- * arm), the elbow, the forearm, the wrist and the hand: on `hi` a palm, four fingers as one curled group and a thumb,
- * closed on the grip point (see HOLLOW); on `lo` a mitten whose fingers curl toward the palm (which faces the body).
+ * arm), the elbow, the forearm, the wrist and the hand: on `hi` one solid loose fist (a palm, four fingers as one
+ * curled group, a thumb over them, the inside filled) closed round the grip point (see GRIP_AXIS); on `lo` a mitten
+ * whose fingers curl toward the palm (which faces the body).
  * Above the hem the colour is the upper arm's, below it the forearm's, below the wrist the hand's.
  * The arm's top is the deltoid: a sphere about the joint, from its top to below its middle, half sunk in the trunk's
  * end. However the arm turns, the trunk meets the same sphere, so the shoulder keeps its shape and nothing comes
@@ -641,13 +664,16 @@ function arm(hi: boolean, side: number): Piece[] {
     st.push({ pts: ring(wy - 0.06, 0.011, 0.025, 0.025, 2.6).map(curl), v: on(Hn) });
     return [T(st, { start, end: curl([sx, wy - 0.0985, 0]) })];
   }
-  // `hi`: the wrist is flat the way the palm lies, then the palm; fingers and thumb are pieces of their own.
+  // `hi`: the wrist is flat the way the palm lies, then the palm; the fingers, the thumb and the fist's filling are pieces of their own.
   st.push({ pts: ring(wy, 0.0172, 0.0128, 0.0128, 2.4), v: mix(F, Hn, 1, F), split: 'color', v2: on(Hn, 0.15) });
   for (const [d, back, palm, w] of PALM) {
     const c = (back + palm) / 2, t = (back - palm) / 2;
     st.push({ pts: section([sx, wy - d, c], w, t, t, 2.6, n, false), v: on(Hn), ao: (p) => 0.3 * smooth(c, c - t, p[2]) + 0.15 * smooth(0.03, 0, d) });
   }
-  return [T(st, { start, end: [sx, wy - PALM_END[0], PALM_END[1]] }), T(fingers(), { start: fingerPoint(FINGER_ROOT, 0, 0), end: fingerPoint(1.07, -0.25, 0) }), T(thumb(), { start: THUMB_ENDS[0], end: THUMB_ENDS[1] })];
+  return [
+    T(st, { start, end: [sx, wy - PALM_END[0], PALM_END[1]] }), T(fingers(), { start: fingerPoint(FINGER_ROOT, 0, 0), end: fingerPoint(FINGER_END, -0.25, 0) }),
+    T(thumb(), { start: THUMB_ENDS[0], end: THUMB_ENDS[1] }), T(fill(), { start: fillEnd(-1), end: fillEnd(1) }),
+  ];
 }
 
 /** The bare lower leg's ring where a trouser hem closes onto it, inside the cuff; and the ankle's top, where the foot begins. */

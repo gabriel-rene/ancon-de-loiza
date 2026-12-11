@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { skinNormal, skinPoint } from '../shape/skin';
 import { hasNaN, splitNormalShare, tris } from '../shape/testing';
-import { buildBody, COLOR_SLOTS, flip, OPT, wornPieces } from './body';
+import { buildBody, COLOR_SLOTS, FIST_FILL_AO, flip, GRIP_AXIS, OPT, wornPieces } from './body';
 import { FIGURE_TRI_BUDGET_HI, FIGURE_TRI_BUDGET_LO, type Detail } from './geometry';
 import { createFigurePose, PART_INDEX as B, PARTS, poseFigure, restFigure, type Body, type PartName, type PoseInput, type PoseKind, type V3 } from './rig';
 
@@ -570,10 +570,12 @@ describe("buildBody('hi'): a simple face, hands with fingers, two face morphs", 
     expect(seen).toBeGreaterThanOrEqual(600);
   });
 
-  test("the grip point (the rig's handL / handR) lies inside the curl of the fingers: the nearest finger vertex is 0.015–0.03 × height away, and the hand reaches round it", () => {
+  // R20: the hand is one solid loose fist. The lower bound is 0.010 × height (the brief's 0.015 left a 2.2 cm rope
+  // floating in a ring); the skin that fills the inside of the curl (occlusion FIST_FILL_AO) is not a finger.
+  test("the grip point (the rig's handL / handR) lies inside the curl of the fingers: the nearest finger vertex is 0.010–0.03 × height away, and the hand reaches round it", () => {
     const fp = createFigurePose(), v = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
-    const hand = { handL: [] as number[], handR: [] as number[] };
-    for (let i = 0; i < n; i++) for (const s of ['handL', 'handR'] as const) if (info(g, i).opt === 0 && onlyOn(g, i, s)) hand[s].push(i);
+    const hand = { handL: [] as number[], handR: [] as number[] }, ao = g.getAttribute('occlusion');
+    for (let i = 0; i < n; i++) for (const s of ['handL', 'handR'] as const) if (info(g, i).opt === 0 && onlyOn(g, i, s) && ao.getX(i) < FIST_FILL_AO) hand[s].push(i);
     expect(hand.handL.length).toBeGreaterThanOrEqual(60); expect(hand.handR.length).toBe(hand.handL.length);
     const poses: [string, Body, PoseInput | null][] = [['rest', { height: 1, build: 1, dress: false }, null]];
     for (const height of [1.5, 1.74, 1.9]) for (const build of [0.85, 1, 1.2]) {
@@ -589,8 +591,10 @@ describe("buildBody('hi'): a simple face, hands with fingers, two face morphs", 
         const grip = new THREE.Vector3(...fp[s]), o = B[s] * 16;
         let nearest = Infinity;
         for (const i of hand[s]) nearest = Math.min(nearest, vec(pts, i, v).distanceTo(grip));
-        expect(nearest / body.height, `${name}, ${s}`).toBeGreaterThanOrEqual(0.015);
+        expect(nearest / body.height, `${name}, ${s}`).toBeGreaterThanOrEqual(0.010);
         expect(nearest / body.height, `${name}, ${s}`).toBeLessThanOrEqual(0.03);
+        // The ferry's rope is 2.2 cm in radius (RopeSet's ROPE_R): on a grown figure of plain build it touches the fingers.
+        if (body.height === 1.74 && body.build === 1) expect(nearest, `${name}, ${s}: a 2.2 cm rope touches the fingers (m)`).toBeLessThanOrEqual(0.022 + 0.0015);
         // Inside the curl: seen along the hand's width (the bone's X, the way a rope or a pole runs through the fist), the
         // hand's skin within 0.04 × height of the grip point goes all the way round it — no opening wider than 90°.
         ax.fromArray(fp.parts, o).normalize(); ay.fromArray(fp.parts, o + 4).normalize(); az.fromArray(fp.parts, o + 8).normalize();
@@ -604,6 +608,52 @@ describe("buildBody('hi'): a simple face, hands with fingers, two face morphs", 
         let gap = 2 * Math.PI - (angles[angles.length - 1] - angles[0]);
         for (let k = 1; k < angles.length; k++) gap = Math.max(gap, angles[k] - angles[k - 1]);
         expect((gap * 180) / Math.PI, `${name}, ${s}: widest opening round the grip point (°)`).toBeLessThanOrEqual(90);
+      }
+    }
+  });
+
+  test('one solid fist: no line along the hollow (GRIP_AXIS) within 0.015 × height of the grip point passes the hand without meeting its skin', () => {
+    const fp = createFigurePose(), index = g.index!, m = new THREE.Matrix4();
+    const skin = { handL: [] as number[], handR: [] as number[] };
+    for (let t = 0; t < index.count; t += 3) for (const s of ['handL', 'handR'] as const) {
+      const abc = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+      if (abc.every((i) => info(g, i).opt === 0 && onlyOn(g, i, s))) skin[s].push(...abc);
+    }
+    expect(skin.handL.length).toBeGreaterThanOrEqual(3 * 150); expect(skin.handR.length).toBe(skin.handL.length);
+    const a = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), h = new THREE.Vector3(), q = new THREE.Vector3(), w = new THREE.Vector3();
+    /** Does the whole line through `o` along `d` (both ways) meet triangle t of `list`? (Möller–Trumbore, no bound on the distance.) */
+    const meets = (pts: Float32Array, list: number[], t: number, o: THREE.Vector3, d: THREE.Vector3) => {
+      vec(pts, list[t], a); vec(pts, list[t + 1], e1).sub(a); vec(pts, list[t + 2], e2).sub(a);
+      const det = e1.dot(h.crossVectors(d, e2));
+      if (Math.abs(det) < 1e-14) return false;
+      const u = w.subVectors(o, a).dot(h) / det, k = d.dot(q.crossVectors(w, e1)) / det;
+      return u >= 0 && k >= 0 && u + k <= 1;
+    };
+    const poses: [string, Body, PoseInput | null][] = [['rest', { height: 1, build: 1, dress: false }, null]];
+    for (const height of [1.5, 1.74, 1.9]) for (const build of [0.85, 1, 1.2]) {
+      poses.push([`stand ${height} × ${build}`, { height, build, dress: false }, { kind: 'stand', phase: 0.3 }]);
+      poses.push([`walk ${height} × ${build}`, { height, build, dress: false }, { kind: 'walk', phase: 0.3 }]);
+    }
+    const at = new THREE.Vector3(), dir = new THREE.Vector3(), px = new THREE.Vector3(), py = new THREE.Vector3(), o = new THREE.Vector3();
+    for (const [name, body, input] of poses) {
+      if (input) poseFigure(body, input, fp); else restFigure(fp);
+      const pts = posed(g, fp.parts, TROUSERS);
+      for (const s of ['handL', 'handR'] as const) {
+        m.fromArray(fp.parts, B[s] * 16);
+        // GRIP_AXIS, in the hand bone's unit space: its point is the rig's grip point, its direction the bone's X.
+        at.fromArray(GRIP_AXIS.at).applyMatrix4(m); dir.fromArray(GRIP_AXIS.dir).transformDirection(m);
+        expect(at.distanceTo(new THREE.Vector3(...fp[s])), `${name}, ${s}: GRIP_AXIS.at is the grip point`).toBeLessThan(1e-6 * body.height);
+        px.fromArray(fp.parts, B[s] * 16 + 4).normalize(); py.crossVectors(dir, px).normalize(); px.crossVectors(py, dir);
+        let through = 0, lines = 0;
+        // (Not the axis itself, and not on the 45° spokes: a line through a vertex or along an edge of the filling meets no triangle's inside.)
+        for (const r of [0.05, 0.2, 0.4, 0.6, 0.8, 1]) for (let k = 0; k < 12; k++) {
+          const ang = 0.1 + (k * Math.PI) / 6, R = r * 0.015 * body.height;
+          o.copy(at).addScaledVector(px, R * Math.cos(ang)).addScaledVector(py, R * Math.sin(ang));
+          let hit = false;
+          for (let t = 0; t < skin[s].length && !hit; t += 3) hit = meets(pts, skin[s], t, o, dir);
+          lines++; if (!hit) through++;
+        }
+        expect(through, `${name}, ${s}: lines along the hollow that see through the hand, of ${lines}`).toBe(0);
       }
     }
   });

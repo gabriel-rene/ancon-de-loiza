@@ -26,9 +26,9 @@ const quietCrew = () => ({ setExtra() {}, hideExtra() {} } as unknown as CrewSet
 /**
  * Worst triangles drawn at once from the Ride camera: cars, wheels, carts, animals, bicycles, plus every person the crew's
  * figure batch draws (crew, passengers, drivers and attendants: count × triangles of the near `hi` and far `lo` bodies),
- * far cars and far people `lo`. Measured (Task 14: the near body has a face and fingers): 1821 26 678, 1840 59 086, 1900 72 222,
- * 1925 53 308, 1935 53 868, 1959 93 590, 1975 133 126, 1984 185 434, 1986 0, 2024 57 180 (Task 13: 1984 175 608). The bound is the worst + about 5 %. It is far above
- * Spec 4c's 80 000: 17 people on the 1984 deck are `hi` (5718 triangles each). Task 20's frame-rate runs decide.
+ * far cars and far people `lo`. Measured (Task 14: the near body has a face and a fist with fingers): 1821 27 538, 1840 60 430, 1900 74 238,
+ * 1925 54 876, 1935 55 212, 1959 95 606, 1975 135 814, 1984 189 242, 1986 0, 2024 59 420 (Task 13: 1984 175 608). The bound is the worst + about 3 %. It is far above
+ * Spec 4c's 80 000: 17 people on the 1984 deck are `hi` (5942 triangles each). Task 20's frame-rate runs decide.
  */
 const TRIS_RIDE = 195_000;
 const eraModels = (set: TrafficSet) => set.group.children.filter((o) => o.name.endsWith(':lo')).length;
