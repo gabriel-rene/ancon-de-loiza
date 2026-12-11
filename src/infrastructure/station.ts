@@ -140,7 +140,7 @@ function hip(b: B, f: Footprint, top: number, rise = 2.2, o = 0.7) {
   g.translate(0, top + rise / 2 - 0.15, 0);
   b.thatch.add(toFootprint(g, f), 0xffffff);
   // The thatch's cut edge: a band 0.22 m deep under the eave line, drawn in a little at its foot.
-  const e = new THREE.CylinderGeometry(1, 0.97, 0.22, 4, 1);
+  const e = new THREE.CylinderGeometry(1, 0.97, 0.22, 4, 1, true);   // open-ended: no flat plate under the open shelter's roof
   e.rotateY(Math.PI / 4);
   e.scale((f.hx + o) / 0.7071, 1, (f.hz + o) / 0.7071);
   e.translate(0, top - 0.15 - 0.11, 0);

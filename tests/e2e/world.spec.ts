@@ -114,7 +114,7 @@ for (const s of SHOTS) {
 
 /**
  * Story chapters (1821 and 2024): their own folder, plain screenshots like the rest (no toHaveScreenshot baselines);
- * regenerate by running these tests. The ferry is frozen mid-crossing (`at(era, 'mid')`; in 2024 that is c=91, the
+ * regenerate by running these tests. The ferry is frozen mid-crossing (`at(era, 'mid')`; in 2024 that is c=49, the
  * memory ferry mid-river, fade 1). `sketch` pins the 1821 ink amount (1 = all ink, 0.5 = half way; none = settled
  * colour). The 2024 station shot is heavy (software GPU, close water reflection).
  */
@@ -201,7 +201,7 @@ test('2024 → 1975: the memory look stays in 2024; the 1975 ferry is solid agai
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto('?era=2024&cam=shore&c=91&freeze=1&q=low');
+  await page.goto('?era=2024&cam=shore&c=50&freeze=1&q=low');   // mid-crossing (on the water 26–72 s): the memory ferry at full fade
   await page.waitForFunction(() => window.__ANCON_READY__ === true, null, { timeout: 90_000 });
   /** Materials still in the memory look: alpha-hashed, gold-glowing, or opaque with opacity < 1. */
   const memoryLike = () => page.evaluate((gold) => {

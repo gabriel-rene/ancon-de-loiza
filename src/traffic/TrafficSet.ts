@@ -196,7 +196,10 @@ export class TrafficSet {
     let fi = 0;
     for (let dl = -1; dl <= 1; dl++) {
       const leg = n + dl, movers = this.cache.get(leg).movers, block = ((leg % 3) + 3) % 3, slot0 = block * this.perLeg;
-      if (this.legOf[block] !== leg) { far.fill(0, slot0, slot0 + this.perLeg); this.legOf[block] = leg; }
+      if (this.legOf[block] !== leg) {   // a new leg takes the block: once per leg, check it fits its slots
+        if (movers.length > this.perLeg) throw new Error(`TrafficSet: leg ${leg} has ${movers.length} movers, more than the ${this.perLeg} slots per leg`);
+        far.fill(0, slot0, slot0 + this.perLeg); this.legOf[block] = leg;
+      }
       let person = 0;
       for (let j = 0; j < movers.length; j++) {
         const s = movers[j], fr = moverFrame(s, this.env, clock, pose, this.frames[fi++]), m = s.m, d = m.dims;

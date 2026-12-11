@@ -62,8 +62,6 @@ export function proportions(b: Body, out = {} as Proportions): Proportions {
 }
 /** Foot geometry frame (footLen / footH units, origin at the ankle): sole at y = −1, heel and toe z. */
 export const FOOT_HEEL_Z = -0.28, FOOT_TOE_Z = 0.72;
-/** Neck length below the head centre, in head radii (head + neck are one geometry). */
-export const NECK_DEPTH = 1.9;
 /** Shirt tail: radius (× shoulderHalf), hem depth below the hip joint (× H), and its geometry's z-radius at the hem. */
 export const TAIL_R = 0.9, TAIL_LEN = 0.06, TAIL_Z = 0.86;
 

@@ -2,7 +2,7 @@ import { cellRng } from '../vegetation/rng';
 
 /*
  * Procedural vessel textures (browser-only: they need a 2D canvas). Painted near-neutral so the
- * per-plank vertex colours carry the tone; the map only adds grain, knots, weathering and nails.
+ * per-plank vertex colours carry the tone; the maps add grain, knots and weathering, and the relief seams and nails.
  */
 
 const SIZE = 1024;
@@ -42,8 +42,8 @@ export function plankLayout(r: () => number) {
  * Weathered plank detail map, 1024 × 1024 = TEX_M × TEX_M metres (a 0.25 m plank is 128 px). The
  * grain runs along the canvas v axis (worldUv puts v along each piece's grain). Near-white fill so
  * the WOOD vertex colours carry the albedo: 2 000 darker wavering grain streaks, 25 knots, soft pale
- * blotches, grey-white sun bleaching, water stains and drying checks. No nails: the tile is shared
- * by every face and would not line up with the planks.
+ * blotches, grey-white sun bleaching, water stains and drying checks. No nails or seams in the colour: they are in the
+ * relief (paintPlanksHeight), on the same shared tile.
  */
 export function paintPlanks(): HTMLCanvasElement {
   const c = canvas(SIZE, SIZE), g = c.getContext('2d')!;

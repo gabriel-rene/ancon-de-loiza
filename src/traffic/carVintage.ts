@@ -94,7 +94,6 @@ function stations(breaks: number[], lo: number, hi: number, gap: number): number
 }
 /** End-rounding stations from a tip inward (e = r … ≈ 0). */
 const tipSteps = (tip: number, dir: number, r: number, n: number) => Array.from({ length: n }, (_, i) => tip + dir * r * (1 - Math.sin(((i / n) * Math.PI) / 2)));
-/** A loft along x through `xs` of the sections `at(x)`; closed with smooth point caps. */
 /**
  * A loft along x through `xs` of the sections `at(x)`, closed with smooth point caps. `faces`: the first and/or last section
  * also gets two smaller copies in its own plane, so that end is a flat face with a rounded rim (a bare cap fan shades as an X).

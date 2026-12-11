@@ -200,6 +200,21 @@ describe('materials and mesh', () => {
     m.dispose(); t.dispose();
   });
 
+  test('a missing shader anchor throws (a three.js upgrade that renames a chunk must not collapse every figure silently)', () => {
+    const t = new BoneTexture(2, { bones: 2, colors: 1 }), m = new THREE.MeshStandardMaterial(), d = skinDepthMaterial(t);
+    applySkin(m, t);
+    const noBegin = shader('standard');
+    noBegin.vertexShader = noBegin.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex_renamed>');
+    expect(() => m.onBeforeCompile(noBegin, {} as THREE.WebGLRenderer)).toThrow(/begin_vertex/);
+    const noColor = shader('standard');
+    noColor.fragmentShader = noColor.fragmentShader.replace('#include <color_fragment>', '');
+    expect(() => m.onBeforeCompile(noColor, {} as THREE.WebGLRenderer)).toThrow(/color_fragment/);
+    const noMain = shader('depth');
+    noMain.vertexShader = noMain.vertexShader.replace('void main() {', 'void main(){');
+    expect(() => d.onBeforeCompile(noMain, {} as THREE.WebGLRenderer)).toThrow(/void main/);
+    m.dispose(); d.dispose(); t.dispose();
+  });
+
   test('skinDepthMaterial(tex).onBeforeCompile patches the same chunk', () => {
     const t = new BoneTexture(2, { bones: 2, colors: 1 }), d = skinDepthMaterial(t), m = new THREE.MeshStandardMaterial();
     applySkin(m, t);

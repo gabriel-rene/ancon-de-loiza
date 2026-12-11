@@ -86,6 +86,13 @@ describe('station geometry', () => {
     buildStation(b, l, look, neighbour, flat, 1);
     return finish(b);
   };
+  test('the thatch has one ceiling: the eave band is open-ended, no flat plate under the open shelter\'s roof', () => {
+    for (const look of ['shelter', 'woodThatch'] as const) {
+      const g = build(look, false).thatch!, p = g.attributes.position, n = g.attributes.normal, ys = new Set<number>();
+      for (let i = 0; i < p.count; i += 3) if (n.getY(i) < -0.99) ys.add(Math.round(((p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3) * 1000));
+      expect(ys.size, look).toBe(1);   // only the cone's base
+    }
+  });
   test('materials per look', () => {
     expect(Object.keys(build('shelter', false)).sort()).toEqual(['thatch', 'wood']);
     expect(build('woodThatch', false).thatch).toBeDefined();

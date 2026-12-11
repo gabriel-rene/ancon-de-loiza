@@ -35,7 +35,7 @@ function posts(pb: PartBuilder, f: Footprint, g: GroundAt, top: number) {
 /**
  * Plain frame (two jambs and a head, plus a sill if `sill`) round a w × h leaf centred at height y on the wall face at
  * (lx, lz) facing `face`. Its front stands FRAME_INSET in front of the leaf's face; its back is buried in the wall box.
- * (parts.frame is for walls with real openings and is bevelled: 176 triangles. This is 36.)
+ * (parts.frame is for walls with real openings and is bevelled: 176 triangles. This is 36, 48 with a sill.)
  */
 function frame(pb: PartBuilder, f: Footprint, w: number, h: number, lx: number, y: number, lz: number, face: 'x-' | 'z+' | 'z-', sill = false) {
   const n = face[1] === '+' ? 1 : -1, onZ = face[0] === 'z', front = FRAME.leaf + FRAME_INSET, M = FRAME.m;
@@ -72,7 +72,7 @@ function hip(pb: PartBuilder, f: Footprint, top: number, rise = 1.8, o = 0.6) {
   g.rotateY(f.yaw); g.translate(f.c[0], 0, f.c[1]);
   pb.add(g, 0xffffff);
 }
-/** Thicker thatch edge along the hip's rim (the cone's base, 0.15 m under the wall top): four darker bundles. */
+/** Thicker thatch edge along the hip's rim (the cone's base, 0.15 m under the wall top): four light tan bundles (C.edge). */
 function thatchEdge(pb: PartBuilder, f: Footprint, top: number, o = 0.6) {
   const w = 0.14, h = 0.16, y = top - 0.15 - h / 2 + 0.05, X = f.hx + o, Z = f.hz + o;
   for (const s of [-1, 1]) {

@@ -271,25 +271,34 @@ vec3 skinPos = vec3(0.0), skinNrm = vec3(0.0, 1.0, 0.0);
 
 const CACHE_KEY = 'ancon-skin-v1';
 
+/** `src` with `add` after `anchor`; throws if the anchor is gone (a renamed three.js chunk would otherwise skip the skin silently). */
+function inject(src: string, anchor: string, add: string): string {
+  if (!src.includes(anchor)) throw new Error(`applySkin: shader anchor "${anchor}" not found (three.js chunk renamed?)`);
+  return src.replace(anchor, `${anchor}\n${add}`);
+}
+
 function patchVertex(sh: THREE.WebGLProgramParametersWithUniforms, tex: BoneTexture) {
   sh.uniforms.skinTex = { value: tex.texture };
   sh.uniforms.skinLayout = { value: tex.layout };
-  sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', `#include <common>\n${SKIN_PARS_GLSL}`)
-    .replace('void main() {', `void main() {\n${SKIN_VERTEX_GLSL}`)
-    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = skinNrm;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = skinPos;');
+  let v = sh.vertexShader;
+  v = inject(v, '#include <common>', SKIN_PARS_GLSL);
+  v = inject(v, 'void main() {', SKIN_VERTEX_GLSL);
+  v = inject(v, '#include <beginnormal_vertex>', 'objectNormal = skinNrm;');
+  v = inject(v, '#include <begin_vertex>', 'transformed = skinPos;');
+  sh.vertexShader = v;
 }
 
-/** Patches a material's vertex shader (position, normal, colour from the row); chains any onBeforeCompile already set and extends customProgramCacheKey. */
+/**
+ * Patches a material's vertex shader (position, normal, colour from the row); chains any onBeforeCompile already set and extends
+ * customProgramCacheKey. Throws at compile if a shader anchor is missing.
+ */
 export function applySkin(m: THREE.Material, tex: BoneTexture): void {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = function (sh, renderer) {
     prev.call(this, sh, renderer);
     patchVertex(sh, tex);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSkinColor;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vSkinColor;');
+    sh.fragmentShader = inject(inject(sh.fragmentShader, '#include <common>', 'varying vec3 vSkinColor;'),
+      '#include <color_fragment>', 'diffuseColor.rgb *= vSkinColor;');
   };
   m.customProgramCacheKey = function () { return `${prevKey.call(this)}|${CACHE_KEY}`; };
   m.needsUpdate = true;

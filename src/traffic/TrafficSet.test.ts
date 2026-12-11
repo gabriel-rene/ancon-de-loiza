@@ -158,6 +158,21 @@ test('mergeCarLo: one indexed far mesh per model, the paint white and tintable, 
   }
 });
 
+test('mergeCarLo: a trim or dark part without a colour throws (it would silently take the glass colour)', () => {
+  const parts = buildCar(Object.keys(SILHOUETTES)[0] as CarModel, 'lo');
+  parts.trim.deleteAttribute('color');
+  expect(() => mergeCarLo(parts)).toThrow(/trim/);
+  for (const p of CAR_PARTS) parts[p].dispose();
+});
+
+test('a leg with more movers than the per-leg slots throws when its block is taken (it would write into the next leg\'s far flags)', () => {
+  const env = envFor('1975'), legs = new LegCache(env), set = new TrafficSet(env, legs, quietCrew(), false), real = legs.get.bind(legs);
+  const Lg = legDuration(env.spec.timings), perLeg = (set as unknown as { perLeg: number }).perLeg;
+  legs.get = (leg: number) => { const p = real(leg); return { ...p, movers: Array.from({ length: perLeg + 1 }, (_, i) => p.movers[i % p.movers.length]) }; };
+  expect(() => set.update(poseFor(env, 2 * Lg + 30))).toThrow(/movers/);
+  set.dispose();
+});
+
 describe('near and far (Look §4: hi within 30 m of the camera, lo beyond, 3 m hysteresis)', () => {
   const env = envFor('1975'), Lg = legDuration(env.spec.timings), clocks = Array.from({ length: 24 }, (_, i) => 2 * Lg + (i * 2 * Lg) / 24);
   test('isFar: lo only past 33 m, hi again only under 30 m', () => {

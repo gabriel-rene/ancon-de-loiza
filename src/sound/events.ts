@@ -14,7 +14,7 @@ export interface FerrySpec { propulsion: Propulsion; moored: boolean; memory: bo
 export const MAX_STEP = 0.5;
 /** Crew effort at which haulers take the rope (crew.ts: hands on the rope at w ≥ 0.5 = effort ≥ 0.15). */
 export const WORK_EFFORT = 0.15;
-/** One haul in every CREAK_EVERY creaks, at a seeded spot in its block: ≈ 9 per crossing (≈ 70 hauls), never more than 10. */
+/** One haul in every CREAK_EVERY creaks, at a seeded spot in its block: 6–10 per crossing (events.test.ts), never more than 10. */
 export const CREAK_EVERY = 6;
 export const CALL = { period: 4, jitter: 1.5, seed: 4242 } as const;
 

@@ -9,7 +9,7 @@ export interface Fact {
   inferred?: true;
 }
 
-/** Look §12 (ruling P5): the trip runs ≈ 3 × faster than a hand-hauled crossing; last fact of every era but 1986 (moored). */
+/** Look §12 (ruling P5): the trip is shown faster than a hand-hauled crossing; last fact of every era but 1986 (moored). */
 const SHOWN_FASTER: Fact = {
   text: { es: 'El viaje se muestra más rápido de lo que era. Aquí el ancón cruza en cerca de un minuto. El cruce real, a mano, tomaba más tiempo.',
           en: 'The trip is shown faster than it was. Here the ferry crosses in about a minute. The real crossing, by hand, took longer.' },

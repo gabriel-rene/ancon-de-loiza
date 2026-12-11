@@ -177,9 +177,10 @@ export function mergeCarLo(parts: Record<CarPart, THREE.BufferGeometry>): THREE.
     g.setAttribute('position', src.attributes.position.clone());
     if (src.attributes.normal) g.setAttribute('normal', src.attributes.normal.clone());
     const col = new Float32Array(n * 3), srcCol = src.attributes.color;
+    if (p !== 'paint' && p !== 'glass' && !srcCol) throw new Error(`mergeCarLo: part "${p}" has no colour attribute`);
     for (let i = 0; i < n; i++) {
       if (p === 'paint') col.fill(1, i * 3, i * 3 + 3);
-      else if (p === 'glass' || !srcCol) { col[i * 3] = glass.r; col[i * 3 + 1] = glass.g; col[i * 3 + 2] = glass.b; }
+      else if (p === 'glass') { col[i * 3] = glass.r; col[i * 3 + 1] = glass.g; col[i * 3 + 2] = glass.b; }
       else { col[i * 3] = srcCol.getX(i); col[i * 3 + 1] = srcCol.getY(i); col[i * 3 + 2] = srcCol.getZ(i); }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

@@ -9,7 +9,7 @@ import { BANK_HALF, BANK_STEP, bankAt, bankValid, type BankLine, type FaunaSite,
  * (30–60) along the bank, across the front of the pad (5.5 m up, over the docked hull and its load) to the other
  * side, landing at most `landMax` m from the pad, so the ride camera, facing the landing, sees them cross; then they
  * walk back while the ferry is away. The last bird per landing stands 22–30 m out and stays. Idle: stand, walk
- * `step` m, stop, peck — a 20 s cycle.
+ * `step` m, stop, peck — a 22 s cycle.
  *
  * Keeping apart: the birds flying toward +u (from the −u side) fly `flyLane` m out over the water and walk back
  * `walkLane` m inland, so they pass the birds going the other way; birds going the same way never overtake (the one

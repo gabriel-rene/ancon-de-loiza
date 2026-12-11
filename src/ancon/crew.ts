@@ -302,7 +302,8 @@ function applyShape(s: PoleShape, f: ActorFrame) {
  * A rope hand reaches HAUL_FWD m ahead of the hauler (toward travel) and pulls back to HAUL_BACK: 0.7 m, ≈ 1.17 × the
  * old 0.4 / −0.2 stroke for the faster trip (Look §12 asks 1.25 × as far as the arm still reaches). The arm never quite
  * reaches the rope line from where the haulers stand (it stretches toward it, ≈ 10 cm short at the ends of a pull);
- * recentred a little ahead, where it comes closest, the worst stretch stays within 6 mm of the old stroke's (L).
+ * the extra length is all at the back of the pull (HAUL_FWD is unchanged), and the worst stretch stays within 6 mm of the
+ * old stroke's (L).
  */
 export const HAUL_FWD = 0.4, HAUL_BACK = -0.3;
 function ropeHand(p: number, tr: number, x: number, side: number, L: DeckLayout, out: V3): V3 {
