@@ -21,7 +21,7 @@ built from commit ef72ba6 + the dev-script browser path).
 
 | Era | fps (3 runs) | median fps | median p95 ms | median ancón CPU ms |
 |---|---|---|---|---|
-| 1821 | 36.8 / 5 / 5.4 | 5.4 | 295.6 | 0.134 |
+| 1821 | 36.8 / 5 / 5.4 | invalid (two of three runs stalled at about 5 fps; 5.4 is not a measurement of the era) | 295.6 | 0.134 |
 | 1840 | 38.1 / 24 / 6 | 24 | 81.6 | 0.184 |
 | 1900 | 6.6 / 25.6 / 24.2 | 24.2 | 81.5 | 0.164 |
 | 1925 | 22.7 / 24.2 / 23 | 23 | 78.9 | 0.16 |
@@ -222,7 +222,7 @@ R5–R8 are above (Task 1). The rest, in order. Each says what was decided and w
 - **R25 (wrist residue).** Accepted: the elbow junction is within 70 degrees on every sample, but for polers and helmsmen the wrist passes 70 degrees (up to about 180) on 28–187 of 11 522 hand-samples per leg (at most 1.6 %; haulers none), counted and capped in the test. Cure would be a different hand placement on the pole, which is a new motion. A poler's wrist may look wrung for about a second per leg at close range; hands are about 10 px in the Ride view.
 - **R26 (steel turn-under).** The steel hull's chine curve is built (−0.9 … −0.7 m) but sits below the opaque water, so no camera sees it. The spec asks only that the hull "turns under instead of folding".
 - **R27 (`parts.box`).** `box(b, f, size, lx, y, lz, color, rotZ = 0, grain?, bevel = 0)`: `grain` stays where it was and `bevel` comes after it. `frame` is as the brief, with `FRAME_INSET` exported.
-- **R28 (town frames).** Town houses use plain (un-bevelled) frame members and the wall stays one box; the 320-triangle bound stands. Why: houses are seen from 150–350 m and a cut wall would cost more than the bound. The spec's "zinc relief on town roofs" was not in the brief.
+- **R28 (town frames).** Town houses use plain (un-bevelled) frame members and the wall stays one box; the 320-triangle bound stands. Why: houses are seen from 150–350 m and a cut wall would cost more than the bound. The spec's "zinc relief on town roofs" is there: the town houses draw with the shared infrastructure zinc material (`src/town/TownMeshes.tsx`, `src/town/houseMesh.ts`), which carries the relief; nothing is missing (corrected after the final review).
 - **R29 (shore roughness).** The goal (a soft wet edge, no hard line) wins over "roughness 0.08", which made a mirror strip ending in a knife edge at the water plane. The brightness runs continuously from water to ground.
 - **R30 (frame-cost gate).** "Holds 60 fps" cannot be measured on this Mac (busy, uncapped dpr 2 baseline 22–38 fps). The gate is three interleaved before / after pairs per era, stalls (under 12 fps) re-run, and the era passes when the median of the after runs is at least 95 % of the median of the before runs. A failing era is reported, not cut.
 
@@ -245,7 +245,7 @@ Found in reviews, judged too small to fix inside the job. Grouped by area.
 - `sedan50` reads as a rounded small saloon more than a 1950s American sedan; that is the limit of `DIMS` and the side profile.
 - Far cars: paint a little more saturated, windows opaque dark; `lo` point caps show fan shading on the van's back. Van glass top is capped at belt + 0.7; long cabins get two B pillars.
 - The windshield frame takes the shell's last glass piece as the windshield (no test pins it). The front plate reaches 28 mm past the nose while the comment says 22 mm.
-- `carKit` and `carVintage` import each other (functions only). `mergeCarLo` gives a part with no `color` the glass colour silently. An era that mixed vintage and modern cars would add a draw call (none exists).
+- `carKit` and `carVintage` import each other (functions only). ~~`mergeCarLo` gives a part with no `color` the glass colour silently~~ (now throws, after the final review). An era that mixed vintage and modern cars would add a draw call (none exists).
 - The 1925 Model T radiator shell is black (right for 1925); T rear fenders end high.
 - `keyOf` / `meshHole` in `carBody.ts` match loft vertices by exact float.
 
@@ -256,7 +256,7 @@ Found in reviews, judged too small to fix inside the job. Grouped by area.
 **Ferry and docks (vessels, station, bridge)**
 - The 1840 and 1900 Ride view changes are subtle (backlit). Open-footed posts stand exactly at `top`, so a lowered plank can leave a slit up to 3.6 mm; plank bottoms can sit up to 6 mm above the stringers.
 - The steel hull's bottom-to-rake fold is still sharp (under water). Apron tip plank, beams and steel ramp plate stay plain.
-- Station: the thatch eave band keeps its end caps, which lowers the open 1840–1900 shelter's ceiling from about 2.05 m to 1.83 m; museum frames are the wall's own colour and do not read; one 8 mm chamfer for every frame; the 1984 / 1986 left river jalousie reads weaker than before; the memorial car's nose catches warm light at dusk; frames and bevels show little from the station camera (about 60 m).
+- Station: ~~the thatch eave band keeps its end caps, which lowers the open 1840–1900 shelter's ceiling from about 2.05 m to 1.83 m~~ (fixed after the final review); museum frames are the wall's own colour and do not read; one 8 mm chamfer for every frame; the 1984 / 1986 left river jalousie reads weaker than before; the memorial car's nose catches warm light at dusk; frames and bevels show little from the station camera (about 60 m).
 - Zinc sheets 4 → 2.5 cm is noted as open.
 
 **Buildings (town)**
@@ -268,9 +268,22 @@ Found in reviews, judged too small to fix inside the job. Grouped by area.
 - Relief strengths (6, 6, 5, 3) are first guesses; the plank seam at u = 0 is half width; plank seams and nails sit on the shared tile for all wood faces.
 
 **Tests and code hygiene**
-- `schedule.test.ts` bound sits exactly on the R6 clamp (add 1e-9); no test pins the 0.3 s queue margin of 1840–1925. `tests/e2e/world.spec.ts:204` uses a literal `c=91`.
+- `schedule.test.ts` bound sits exactly on the R6 clamp (add 1e-9); no test pins the 0.3 s queue margin of 1840–1925. ~~`tests/e2e/world.spec.ts:204` uses a literal `c=91`~~ (now `c=50`, mid-crossing, after the final review).
 - `loft`, `cutHole` and `extrudeLoop` input checks are thin (empty rings, mismatched ring sizes, open edges counted only for two-triangle edges); `roundRect` emits duplicate points when the radius equals half a side.
-- Stale comments: `src/fauna/waders.ts:12` ("20 s cycle"), `src/sound/events.ts:17` (about 9 creaks per crossing), `src/ancon/crew.ts:410`, `rig.ts` ~160 and ~316, `paintPlanks` ("No nails…"), the duplicate doc above `sweepX`, `frame()` says 36 triangles (48 with a sill), the `thatchEdge` colour comment, `crew.test.ts:248` ("Two allowances" lists three).
-- `applySkin`'s cache key and silent anchor misses; `FigureBatch` internals (`rowsHi` aliasing the far list in a `lo` batch, a dummy `body.hi`, each batch clones the cached body, about 100 KB).
+- ~~Stale comments~~ (fixed after the final review; `rig.ts` ~160 and `crew.test.ts:248` had already gone): `src/fauna/waders.ts:12` ("20 s cycle"), `src/sound/events.ts:17` (about 9 creaks per crossing), `src/ancon/crew.ts:410`, `rig.ts` ~160 and ~316, `paintPlanks` ("No nails…"), the duplicate doc above `sweepX`, `frame()` says 36 triangles (48 with a sill), the `thatchEdge` colour comment, `crew.test.ts:248` ("Two allowances" lists three).
+- `applySkin`'s cache key (~~and silent anchor misses~~: a missing anchor now throws, after the final review); `FigureBatch` internals (`rowsHi` aliasing the far list in a `lo` batch, a dummy `body.hi`, each batch clones the cached body, about 100 KB).
 - The dispose test checks only the depth material; the draw-count bound is checked from the Ride eye only; Task 14's `TRIS_RIDE` headroom was 3 %.
 - Fabric grain swimming and shimmer at the near / far swap were judged from stills only.
+
+## After the final review
+
+The final whole-branch review (`.superpowers/sdd/2026-12-06-look/final-review.md`) found two faults to fix before merge and a list of small ones. One fix wave dealt with them (report: `.superpowers/sdd/2026-12-06-look/final-fix-report.md`).
+
+Fixed:
+- **The 1975–86 ramp (I1).** The concrete relief painted a form-board groove and lip across the tile. The ramp is poured in 1 m boxes, each with its own UV phase, so the grooves broke at every box and the slab read as pavers in the Shore view. The relief now keeps only the pits; the board lines were below a pixel on the bridge piers and station walls at every framed distance, so nothing was lost there. The 1975 Shore after shot was re-taken; the 1984 Shore shows the same plain slab.
+- **Relief on Low (I2).** The relief flag started on and was corrected in an effect after the first render, so the 2024 memory ferry's cloned wood kept its normal map on Low. The store now sets the flag from the start tier and follows tier changes at once; the memory clones are re-made when the flag changes. Probe of the running page: 2024 on Low, 1 normal-mapped material before, 0 after; 1975 on Low, 0; High unchanged.
+- **Small items (M1–M7).** The e2e memory-look test opens 2024 mid-crossing (`c=50`); the open shelter's thatch eave band is open-ended; the dead `NECK_DEPTH` is gone; `applySkin`, `mergeCarLo` and `TrafficSet` throw instead of failing silently; a sweep of stale comments; these notes (R28 and the 1821 baseline row).
+
+Left open, the owner's calls:
+- **I3.** The phone check (iPhone 16 Pro on Medium, at least 30 fps, 1975 and 1984 Ride) and a look at live motion (one full crossing at 1× and one at 4×: pose blends, the near / far swap, the shore lap). If the phone is under 30 fps, the first lever is `LOD_NEAR` 30 → 22 in `src/shape/lod.ts`.
+- **I4.** The two TV vans on the 1975 deck still read as blank boxes. One task inside the car budget if the owner wants it.
