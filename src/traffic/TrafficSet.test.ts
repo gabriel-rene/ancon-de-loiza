@@ -1,10 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import * as THREE from 'three';
-import type { CrewSet } from '../ancon/CrewSet';
+import { castActors } from '../ancon/crew';
+import { CrewSet } from '../ancon/CrewSet';
 import { legDuration } from '../ancon/crossing';
 import { clampForRender, rideView, rideYaw } from '../ancon/rideCamera';
 import { tris } from '../ancon/testing';
-import { ERAS, type CarModel } from '../data/eras';
+import { ERAS, type CarModel, type EraId } from '../data/eras';
 import { isFar, LOD_BAND, LOD_NEAR } from '../shape/lod';
 import { createFigurePose, sitHipHeight, type PoseInput } from '../people/rig';
 import { buildCar, buildWheel, CAR_PARTS, CAR_TRIS, GLASS_TINT, mergeCarLo, ROOF_CLEAR, SILHOUETTES, STEER_REACH, STEER_UP, UNDER_Y } from './carKit';
@@ -23,22 +24,27 @@ vi.mock('./materials', async () => {
 });
 const quietCrew = () => ({ setExtra() {}, hideExtra() {} } as unknown as CrewSet);
 /**
- * Worst triangles drawn at once from the Ride camera (cars, wheels, carts, animals, bicycles, plus the visible drivers and
- * attendants at FIGURE_TRIS_DRAWN), far cars `lo`. Spec 4c §7 asked for 80 000; with the deck load and the near bank
- * `hi` (Look §4) the measured worst is 1821 12 140, 1840 29 774, 1900 24 448, 1925 23 168 (skinned oxen and horse, Task 10), 1935 24 560, 1959 58 160,
- * 1975 88 558, 1984 128 308 (8 `hi` cars on the deck ≈ 78 300 with their wheels and bicycles, 20 people ≈ 50 000), 1986 and
- * 2024 0. The bound is that worst + about 5 %. Task 13 re-bases it when the people get their own near / far meshes.
+ * Worst triangles drawn at once from the Ride camera: cars, wheels, carts, animals, bicycles, plus every person the crew's
+ * figure batch draws (crew, passengers, drivers and attendants: count × triangles of the near `hi` and far `lo` bodies),
+ * far cars and far people `lo`. Measured (Task 13): 1821 24 944, 1840 55 618, 1900 67 020,
+ * 1925 49 262, 1935 50 400, 1959 88 388, 1975 126 190, 1984 175 608, 1986 0, 2024 51 400. The bound is the worst + about 5 %. It is far above
+ * Spec 4c's 80 000: about 20 people on the 1984 deck are `hi` (5140 triangles each). Task 20's frame-rate runs decide.
  */
-const TRIS_RIDE = 135_000;
-/**
- * What one figure drawn today costs at most: the 17 rigid parts' `hi` budget, as it stood before Task 12 raised
- * FIGURE_TRI_BUDGET_HI for the skinned body (which nothing draws yet). Task 13 puts that body on screen and re-bases
- * this count and TRIS_RIDE together.
- */
-const FIGURE_TRIS_DRAWN = 2500;
-
+const TRIS_RIDE = 185_000;
 const eraModels = (set: TrafficSet) => set.group.children.filter((o) => o.name.endsWith(':lo')).length;
 const instancedOf = (set: TrafficSet) => set.group.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
+/** A TrafficSet and the crew's figure batch wired as in <Ancon>: the load's people go into the crew batch, which crew.update commits. */
+function wired(id: EraId) {
+  const env = envFor(id), legs = new LegCache(env), crew = new CrewSet(castActors(env.spec, env.seats, Number(id)), trafficLooks(env));
+  const set = new TrafficSet(env, legs, crew, false), loadAt = (leg: number) => legs.get(leg).load;
+  const figures = crew.group.children.flatMap((g) => g.children).filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
+  const update = (c: number, eye: THREE.Vector3) => {
+    const pose = poseFor(env, c);
+    set.update(pose, eye);
+    crew.update(pose, { ...env.ctx, eye }, loadAt);
+  };
+  return { env, set, crew, figures, update };
+}
 /** The main camera's place in the Ride view at `clock` (rideCamera: RideRig at rest, clamped for render). */
 const rideEye = (env: DockEnv, clock: number) => {
   const pose = poseFor(env, clock), eye = new THREE.Vector3(), tgt = new THREE.Vector3();
@@ -69,35 +75,36 @@ describe('budget (spec 4c §7), measured on a real TrafficSet per era', () => {
     }
   });
   test(`seen from the Ride camera, every era draws at most ${TRIS_RIDE} triangles at once, people included`, () => {
+    const out: string[] = [];
     for (const e of ERAS) {
-      // Drivers and attendants go into the crew's figure batch: count the visible ones at the hi-tier figure budget.
-      const shown = new Set<number>();
-      const crew = { setExtra(k: number) { shown.add(k); }, hideExtra(k: number) { shown.delete(k); } } as unknown as CrewSet;
-      const env = envFor(e.id), set = new TrafficSet(env, new LegCache(env), crew, false), meshes = instancedOf(set);
-      const Lg = legDuration(env.spec.timings);
-      let worst = 0;
-      if (meshes.length) for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
-        set.update(poseFor(env, c), rideEye(env, c));
-        worst = Math.max(worst, meshes.reduce((n, m) => n + (m.visible ? m.count * tris(m.geometry) : 0), shown.size * FIGURE_TRIS_DRAWN));
-      }
-      expect(worst, e.id).toBeLessThanOrEqual(TRIS_RIDE);
-      set.dispose();
-    }
-  });
-  // TODO(Task 13): the far twins (one `:lo` mesh per car model and 'wheelLo') add draw calls until the people's near / far
-  // batches pay them back (Look §4); then this bound returns to DRAWS_BEFORE[era].traffic.
-  test('seen from the Ride camera, the visible traffic meshes stay within the baseline plus the far twins', () => {
-    for (const e of ERAS) {
-      const env = envFor(e.id), set = new TrafficSet(env, new LegCache(env), quietCrew(), false), meshes = instancedOf(set);
+      const { set, crew, env, figures, update } = wired(e.id), meshes = [...instancedOf(set), ...figures];
       const Lg = legDuration(env.spec.timings);
       let worst = 0;
       for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) {
-        set.update(poseFor(env, c), rideEye(env, c));
+        update(c, rideEye(env, c));
+        worst = Math.max(worst, meshes.reduce((n, m) => n + (m.visible ? m.count * tris(m.geometry) : 0), 0));
+      }
+      out.push(`${e.id} ${worst}`);
+      expect(worst, e.id).toBeLessThanOrEqual(TRIS_RIDE);
+      set.dispose(); crew.dispose();
+    }
+    if (process.env.LOOK_REPORT) console.log(out.join(', '));   // LOOK_REPORT=1 prints the per-era worst
+  });
+  test('every era draws no more meshes than before (Look §4): TrafficSet + crew figure batch ≤ the baseline\'s traffic + people, from the Ride camera and from 500 m', () => {
+    const out: string[] = [];
+    for (const e of ERAS) {
+      const { set, crew, env, figures, update } = wired(e.id), meshes = [...instancedOf(set), ...figures];
+      const Lg = legDuration(env.spec.timings);
+      let worst = 0;
+      for (let c = 2 * Lg; c < 4 * Lg; c += 0.5) for (const eye of [rideEye(env, c), poseFor(env, c).position.clone().add(new THREE.Vector3(500, 20, 0))]) {
+        update(c, eye);
         worst = Math.max(worst, meshes.filter((m) => m.visible && m.count > 0).length);
       }
-      expect(worst, e.id).toBeLessThanOrEqual(DRAWS_BEFORE[e.id].traffic + eraModels(set) + 1);
-      set.dispose();
+      out.push(`${e.id} ${worst}/${DRAWS_BEFORE[e.id].traffic + DRAWS_BEFORE[e.id].people}`);
+      expect(worst, e.id).toBeLessThanOrEqual(DRAWS_BEFORE[e.id].traffic + DRAWS_BEFORE[e.id].people);
+      set.dispose(); crew.dispose();
     }
+    if (process.env.LOOK_REPORT) console.log(out.join(', '));
   });
   test('the carts eras draw fewer traffic meshes than before (Look §8: one skinned mesh per species, not a body and two leg meshes)', () => {
     for (const id of ['1900', '1925'] as const) {

@@ -28,13 +28,26 @@ test('1986: nobody aboard — no figure or pole mesh is drawn; dispose empties t
   set.dispose();
   expect(set.group.children.length).toBe(0);
 });
-test('1975 mid-crossing: only the kinds worn are drawn (≤ 21 figure meshes + no pole)', () => {
+test('1975 mid-crossing: the figures are one near and one far mesh (no part, hat or hair meshes), plus the poles', () => {
   const ctx = ctxFor('1975'), set = new CrewSet(castActors(ctx.spec, seatAnchors(ctx.spec, ctx.layout), 1975));
   set.update(computeVesselPose(MID, ctx, createVesselPose()), ctx);
   let drawn = 0, total = 0;
   set.group.traverse((o) => { if ((o as THREE.InstancedMesh).isInstancedMesh) { total++; if (o.visible) drawn++; } });
-  expect(total).toBe(22);
-  expect(drawn).toBeGreaterThan(8); expect(drawn).toBeLessThan(21);
+  expect(total).toBe(3);
+  expect(drawn).toBe(1);   // everyone near (no eye), no pole in 1975
+  set.dispose();
+});
+test('ctx.eye: the crew switch near / far by distance to it; no eye = all near', () => {
+  const ctx = ctxFor('1975'), set = new CrewSet(castActors(ctx.spec, seatAnchors(ctx.spec, ctx.layout), 1975)), pose = computeVesselPose(MID, ctx, createVesselPose());
+  const figs = () => set.group.children.flatMap((g) => g.children).filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh);
+  const counts = () => figs().map((m) => (m.visible ? m.count : 0));
+  set.update(pose, ctx);
+  const [near, far] = counts();
+  expect(near).toBeGreaterThan(0); expect(far).toBe(0);
+  set.update(pose, { ...ctx, eye: pose.position.clone().setY(pose.position.y + 500) });
+  expect(counts()).toEqual([0, near]);
+  set.update(pose, { ...ctx, eye: pose.position.clone().setY(pose.position.y + 2) });
+  expect(counts()).toEqual([near, 0]);
   set.dispose();
 });
 test('.materials: the set owns its own figure and pole materials (never shared between sets)', async () => {

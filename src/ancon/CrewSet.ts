@@ -12,8 +12,8 @@ const _w = new THREE.Matrix4(), _p = new THREE.Matrix4();
 const _g = new THREE.Vector3();
 
 /**
- * The crew and passengers of one era: one 'hi' FigureBatch for everyone on board (one draw call per
- * part / hat / hair kind in use — never a second batch) and one InstancedMesh for the poles. World
+ * The crew and passengers of one era: one 'hi' FigureBatch for everyone on board (two draw calls at most: the near
+ * and the far body — never a second batch) and one InstancedMesh for the poles. World
  * space: every figure and pole is deck-local × the vessel pose, so they ride the hull's heave, pitch and
  * roll. Visible in the shadow and reflection passes like the hull.
  */
@@ -59,7 +59,8 @@ export class CrewSet {
     this.group.add(this.batch.group, this.poles);
   }
 
-  update(pose: VesselPose, ctx: ActorCtx & { groundAt?: (x: number, z: number) => number }, loadAt?: (leg: number) => DeckLoad) {
+  /** `ctx.eye`: the main camera's world position; each figure is drawn near or far by its distance to it (none: all near). */
+  update(pose: VesselPose, ctx: ActorCtx & { groundAt?: (x: number, z: number) => number; eye?: THREE.Vector3 }, loadAt?: (leg: number) => DeckLoad) {
     this.pose = pose; this.ground = ctx.groundAt;
     const actx = this.actx;
     actx.spec = ctx.spec; actx.layout = ctx.layout; actx.groundLocal = ctx.groundAt ? this.groundLocal : undefined; actx.loadAt = loadAt;
@@ -75,7 +76,7 @@ export class CrewSet {
     this.extraPoleN = 0;
     this.poles.count = pi; this.poleCount = pi; this.poles.visible = pi > 0;
     this.poles.instanceMatrix.needsUpdate = true;
-    this.batch.commit();
+    this.batch.commit(ctx.eye);
   }
 
   /** This set's own materials (figures, poles): made per set, never shared, so the memory look (2024) can change them in place. */

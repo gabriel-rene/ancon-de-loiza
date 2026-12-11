@@ -65,6 +65,8 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
   const env = useMemo(() => dockEnv(era, ctx, ctx.groundAt!), [era, ctx]);
   const legs = useMemo(() => new LegCache(env), [env]);
   const loadAt = useMemo(() => (leg: number) => legs.get(leg).load, [legs]);
+  // The crew's context: the crossing's, plus the main camera's place (set each frame) for the people's near / far switch.
+  const crewCtx = useMemo(() => ({ spec: ctx.spec, layout: ctx.layout, groundAt: ctx.groundAt, eye: undefined as THREE.Vector3 | undefined }), [ctx]);
   const crew = useMemo(() => new CrewSet(castActors(spec, seats, Number(era.id), q.ancon.passengers), trafficLooks(env)), [spec, seats, era.id, q.ancon.passengers, env]);
   useEffect(() => () => crew.dispose(), [crew]);
   const traffic = useMemo(() => new TrafficSet(env, legs, crew, castShadow), [env, legs, crew, castShadow]);
@@ -103,7 +105,8 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
     const cam = state.camera as THREE.PerspectiveCamera;
     ropes.update(pose, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / state.size.height);
     traffic.update(pose, cam.position);   // near / far from the main camera (last frame's place); writes the load's people into the crew batch, which crew.update commits
-    crew.update(pose, ctx, loadAt);
+    crewCtx.eye = cam.position;   // the same eye: people switch near / far like the cars
+    crew.update(pose, crewCtx, loadAt);
     if (memory) {   // no wake behind a memory; one fade value for every memory material
       memLook.current?.setFade(memoryFade(pose.state, spec.timings, useStore.getState().camera === 'ride', reduced.current));
       clearWakeUniforms();

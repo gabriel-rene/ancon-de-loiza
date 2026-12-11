@@ -573,6 +573,7 @@ export function buildBody(detail: Detail): THREE.BufferGeometry {
     const { v, opt } = verts[k++];
     sv.a = v.a; sv.b = v.b; sv.wB = v.w; sv.color = v.color; sv.opt = opt;
   });
+  if (k !== verts.length) throw new Error(`buildBody: skinGeometry visited ${k} vertices, the pieces have ${verts.length}`);
   merged.dispose();
   for (const p of pieces) p.g.dispose();
   return out;
