@@ -3,20 +3,49 @@ import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { SNOISE_GLSL } from './glsl/noise';
 import { groundUniforms } from './groundUniforms';
 import { sunUniforms } from './sunUniforms';
+import { glslFloat } from '../ancon/wakeConstants';
 
-export function makeTerrainMaterial(info: THREE.Texture, rect: THREE.Vector4) {
-  return new CustomShaderMaterial({
-    baseMaterial: THREE.MeshStandardMaterial,
-    uniforms: { uInfo: { value: info }, uRect: { value: rect }, ...sunUniforms, ...groundUniforms },
-    vertexShader: /* glsl */ `
-      varying vec3 vW; varying vec3 vNw;
-      void main(){ vW = (modelMatrix * vec4(position,1.0)).xyz; vNw = normalize(mat3(modelMatrix) * normal); }`,
-    fragmentShader: /* glsl */ `
+/** Look §11, the shore (m, m, m, s): the wash's mean height above the water plane, how far its upper edge laps, the foam line's thickness, the two lap periods. */
+export const SHORE = { wash: 0.035, lap: 0.02, foam: 0.012, periods: [5.3, 3.1] } as const;
+const TAU = Math.PI * 2;
+/** The wash's upper edge (m above the water plane) at time t (s) and lap phase phi (rad). Same formula as the shader's. */
+export function shoreEdge(t: number, phi: number): number {
+  return SHORE.wash + SHORE.lap * (0.6 * Math.sin((TAU * t) / SHORE.periods[0] + phi) + 0.4 * Math.sin((TAU * t) / SHORE.periods[1] + 1.7 * phi));
+}
+
+/** Shared by every terrain material (like the sun's), so an era change needs no re-feeding. */
+export const shoreUniforms = {
+  uShoreTime: { value: 0 },
+  /** The water's base colour at the shore where the water is river (brown), and where it is sea or pond (teal). */
+  uShoreWater: { value: new THREE.Color(0.11, 0.09, 0.05) },
+  uShoreSea: { value: new THREE.Color(0.06, 0.30, 0.28) },
+};
+/** Per frame, from <Terrain>: the lap clock, held at 0 when frozen or under reduced motion. No allocation. */
+export function updateShoreTime(still: boolean, seconds: number) {
+  shoreUniforms.uShoreTime.value = still ? 0 : seconds;
+}
+/**
+ * The water's base colour at the shore, written when the sun changes: the shallow ends of the water shader's
+ * `riverBody` and `seaBody` (waterShader.ts, depth 0), dimmed by the sun the same way
+ * (`body = ... * (0.12 + 0.88 * sunUp) * mix(1, uSunColor, 0.5)`). The test keeps the constants in step with the water shader.
+ * The terrain picks between the two with the water's own river flag (see `uWaterInfo`).
+ */
+export function updateShoreWater(sunDirY: number, sunColor: readonly [number, number, number]) {
+  const sunUp = Math.min(Math.max(sunDirY * 4, 0), 1);
+  const k = 0.12 + 0.88 * sunUp;
+  const r = k * (0.5 + 0.5 * sunColor[0]), gr = k * (0.5 + 0.5 * sunColor[1]), b = k * (0.5 + 0.5 * sunColor[2]);
+  shoreUniforms.uShoreWater.value.setRGB(0.11 * r, 0.09 * gr, 0.05 * b);
+  shoreUniforms.uShoreSea.value.setRGB(0.06 * r, 0.30 * gr, 0.28 * b);
+}
+
+const g = glslFloat;
+export const terrainFragment = /* glsl */ `
       uniform sampler2D uInfo; uniform vec4 uRect;
       uniform sampler2D uLitter; uniform vec4 uLitterRect;
       uniform sampler2D uCover; uniform vec4 uCoverRect;
       uniform sampler2D uGround; uniform vec4 uGroundRect; uniform float uRoadSurface;
       uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uSunI;
+      uniform float uShoreTime; uniform vec3 uShoreWater; uniform vec3 uShoreSea; uniform sampler2D uWaterInfo;
       varying vec3 vW; varying vec3 vNw;
       ${SNOISE_GLSL}
       void main(){
@@ -90,6 +119,35 @@ export function makeTerrainMaterial(info: THREE.Texture, rect: THREE.Vector4) {
         lowSun *= smoothstep(-0.035, 0.035, uSunDir.y);                 // 0 below horizon (matches atmosphereFor's day ramp)
         vec3 bladeN = normalize(mix(vNw, normalize(vNw * 0.55 + sunH * 0.45), grassy * lowSun));
         csm_FragNormal = normalize((viewMatrix * vec4(bladeN, 0.0)).xyz);
-      }`,
+        // Look §11, the shore: a thin wash in the water's colour and gloss in the first centimetres above the
+        // plane, its upper edge lapping on two slow sines, with a broken foam line at the edge. Only fragments
+        // near the water pay; the wet band above is untouched. No new noise: phase and break-up reuse n, n2, n3.
+        if (vW.y > 0.0 && vW.y < ${g(SHORE.wash + SHORE.lap + SHORE.foam)}) {
+          float phi = n * 9.0;
+          float lap = 0.6 * sin(6.2831853 * uShoreTime / ${g(SHORE.periods[0])} + phi) + 0.4 * sin(6.2831853 * uShoreTime / ${g(SHORE.periods[1])} + 1.7 * phi);
+          float edge = ${g(SHORE.wash)} + ${g(SHORE.lap)} * lap;
+          float d = vW.y - edge;
+          float wash = 1.0 - smoothstep(-0.03, 0.006, d);
+          float line = smoothstep(-${g(SHORE.foam)}, -${g(SHORE.foam * 0.55)}, d) * (1.0 - smoothstep(-${g(SHORE.foam * 0.3)}, ${g(SHORE.foam * 0.15)}, d));
+          // broken: patches from the ground's own n2/n3, thinned and thickened by the lap itself so the line pulses in pieces
+          float broken = smoothstep(0.5, 0.68, n2 + 0.8 * (n3 - 0.5) + 0.15 * sin(vW.x * 2.3 + vW.z * 1.7)) * smoothstep(-0.8, 0.5, lap);
+          float sunUp = clamp(uSunDir.y * 4.0, 0.0, 1.0);
+          vec3 foamC = vec3(0.8) * (0.15 + 0.85 * sunUp) * mix(vec3(1.0), uSunColor, 0.3);
+          // the water's own river flag (G of its info grid, same rect as this terrain): river brown or sea teal
+          vec3 body = mix(uShoreSea, uShoreWater, smoothstep(0.55, 0.85, texture2D(uWaterInfo, (vW.xz - uRect.xy) / uRect.z).g));
+          vec3 shore = mix(body, foamC, 0.6 * line * broken);
+          csm_DiffuseColor = vec4(mix(c, shore, wash), 1.0);
+          csm_Roughness = mix(csm_Roughness, 0.08, 0.5 * wash * wash * (1.0 - 0.8 * line * broken));
+        }
+      }`;
+
+export function makeTerrainMaterial(info: THREE.Texture, rect: THREE.Vector4, waterInfo: THREE.Texture) {
+  return new CustomShaderMaterial({
+    baseMaterial: THREE.MeshStandardMaterial,
+    uniforms: { uInfo: { value: info }, uRect: { value: rect }, uWaterInfo: { value: waterInfo }, ...sunUniforms, ...groundUniforms, ...shoreUniforms },
+    vertexShader: /* glsl */ `
+      varying vec3 vW; varying vec3 vNw;
+      void main(){ vW = (modelMatrix * vec4(position,1.0)).xyz; vNw = normalize(mat3(modelMatrix) * normal); }`,
+    fragmentShader: terrainFragment,
   });
 }
