@@ -27,6 +27,7 @@ const input = (e: (typeof ERAS)[number]) => {
 };
 
 describe('one era of infrastructure', () => {
+  test('LIMITS: 12 draw calls, 70000 triangles (Look §4)', () => expect(LIMITS).toEqual({ drawCalls: 12, triangles: 70000 }));
   for (const e of ERAS) test(`${e.id}: within budget; buildings inside the plant-free clearing`, () => {
     const i = input(e), o = buildInfrastructure(i);
     expect(drawCalls(o)).toBeLessThanOrEqual(LIMITS.drawCalls);

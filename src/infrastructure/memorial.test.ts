@@ -10,11 +10,11 @@ const pad: LandingPad = { side: 'east', shore: [0, 0], inland: [1, 0], lateral: 
 const dry: (x: number, z: number) => boolean = () => true;
 
 describe('the memorial at the landing', () => {
-  test('lean: the bulbs are the only glow, ≤ 2500 triangles in all', () => {
+  test('lean: the bulbs are the only glow, ≤ 6000 triangles in all', () => {
     const b = makeBuilders(); buildMemorial(b, memorialFootprint(pad, 1), 0, () => 0.4); const parts = finish(b);
     expect(triangleCount(parts.glow!)).toBe(MEMORIAL.bulbs * 8);
     const all = Object.values(parts).reduce((n, g) => n + triangleCount(g!), 0);
-    expect(all).toBeLessThanOrEqual(2500);
+    expect(all).toBeLessThanOrEqual(6000);
   });
   for (const up of [1, -1] as const) test(`up = ${up}: hull under water, posts ≤ 3.8 m, within 6 m of the footprint centre`, () => {
     const f = memorialFootprint(pad, up), b = makeBuilders(); buildMemorial(b, f, 0, () => 0.4); const parts = finish(b);

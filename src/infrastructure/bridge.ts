@@ -55,7 +55,7 @@ export function buildBridge(b: Builders, p: BridgePlan, state: BridgeState, grou
     b.concrete.box([l + 0.05, 0.06, W - 1.4], [x, y + 0.03, z], ASPHALT, tilt, p.yaw);
     if (state === 'open') for (const side of [-1, 1]) {
       const [px, pz] = at(p, tm, side * (W / 2 - 0.15));
-      b.concrete.box([l + 0.05, BRIDGE.parapet, 0.3], [px, y + BRIDGE.parapet / 2, pz], GREY, tilt, p.yaw);
+      b.concrete.box([l + 0.05, BRIDGE.parapet, 0.3], [px, y + BRIDGE.parapet / 2, pz], GREY, tilt, p.yaw, { bevel: 0.02 });   // the rail the Shore view sees: chamfered
     }
   }
   // Piers at every inner span joint: two round columns and a cap beam, from 0.5 m under the ground or riverbed.
@@ -69,9 +69,9 @@ export function buildBridge(b: Builders, p: BridgePlan, state: BridgeState, grou
     b.concrete.box([1.4, 1.0, W - 1], [x, top - 0.5, z], GREY, 0, p.yaw);
     if (state === 'open' && k % 2 === 0) {   // street lamps every other joint, alternating sides
       const side = (k / 2) % 2 ? 1 : -1, [lx, lz] = at(p, t, side * (W / 2 - 0.4)), y = deckTop(p, t);
-      b.iron.cylinder(0.08, 0.1, BRIDGE.lampH, [lx, y + BRIDGE.lampH / 2, lz], LAMP, 'y', 6);
+      b.iron.cylinder(0.08, 0.1, BRIDGE.lampH, [lx, y + BRIDGE.lampH / 2, lz], LAMP, 'y', 12);
       const [hx, hz] = at(p, t, side * (W / 2 - 1.6));
-      b.iron.box([0.35, 0.18, 2.4], [hx, y + BRIDGE.lampH, hz], LAMP, 0, p.yaw);
+      b.iron.box([0.35, 0.18, 2.4], [hx, y + BRIDGE.lampH, hz], LAMP, 0, p.yaw, { bevel: 0.03 });
     }
   }
   // Abutments.

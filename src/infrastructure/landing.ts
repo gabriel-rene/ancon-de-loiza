@@ -18,11 +18,11 @@ export const landingTop = (p: LandingPad, look: LandingLook, a: number) => padHe
 /** How far the landing's surface stands above the pad (the concrete ramp's lift; 0 on bare bank and timber). */
 export const landingLift = (look: LandingLook) => (look === 'concrete' ? RAMP.lift : 0);
 
-/** A 1 m-long box lying on the pad from a0 to a1, across [−hw, hw], its top `lift` above the pad. */
-function onPad(b: Builders['concrete'], p: LandingPad, a0: number, a1: number, v: number, hw: number, lift: number, thick: number, color: number) {
+/** A box lying on the pad from a0 to a1, across [−hw, hw], its top `lift` above the pad; `bevel` m chamfers (0: plain). */
+function onPad(b: Builders['concrete'], p: LandingPad, a0: number, a1: number, v: number, hw: number, lift: number, thick: number, color: number, bevel = 0) {
   const am = (a0 + a1) / 2, [x, z] = padPoint(p, am, v), y0 = padHeight(p, a0), y1 = padHeight(p, a1);
   const y = (y0 + y1) / 2 + lift - thick / 2, tilt = Math.atan2(y1 - y0, a1 - a0);
-  b.box([a1 - a0 + 0.02, thick, 2 * hw], [x, y, z], color, tilt, padYaw(p));
+  b.box([a1 - a0 + 0.02, thick, 2 * hw], [x, y, z], color, tilt, padYaw(p), { bevel });
 }
 
 export function buildLanding(b: Builders, p: LandingPad, look: LandingLook, seed: number) {
@@ -31,14 +31,16 @@ export function buildLanding(b: Builders, p: LandingPad, look: LandingLook, seed
     // 1935–59: squared timber edging along both sides of the trodden slope, in four tilted lengths each, and
     // four mooring stakes out in the water. Short lengths so each log follows the curved slope.
     for (const side of [-1, 1]) for (const [a0, a1] of [[-1, 3], [3, 7.5], [7.5, 11.5], [11.5, PAD.length]] as const)
-      onPad(b.wood, p, a0, a1, side * (PAD.halfWidth + 0.15), 0.15, 0.2, 0.3, woodTone(r).getHex());
+      onPad(b.wood, p, a0, a1, side * (PAD.halfWidth + 0.15), 0.15, 0.2, 0.3, woodTone(r).getHex(), 0.012);
+    // Round stakes, their feet where they always were (1.7 m under the water line); a weathered, rounded top (they carry nothing).
     for (const side of [-1, 1]) for (const a of [-2.5, -5.5]) {
       const [x, z] = padPoint(p, a, side * (PAD.halfWidth + 1.5)), h = 2.8;
-      b.wood.cylinder(0.09, 0.11, h, [x, -0.3, z], WOOD.dark.getHex(), 'y', 7);
+      b.wood.post(0.1, h, [x, -0.3 - h / 2, z], WOOD.dark.getHex(), 0.03, 12);
     }
   } else if (look === 'concrete') {
     // 1975–86: a poured ramp from under the water to the top of the pad: darker wheel tracks, wet and
-    // stained where the river rises, a slightly different tone per pour, low kerbs along both sides.
+    // stained where the river rises, a slightly different tone per pour, low kerbs along both sides. The lanes are paint and
+    // wear on one slab, so they stay plain boxes (a chamfer would groove them); the kerbs are cast in 4 m lengths, chamfered.
     for (let a = -PAD.wet; a < PAD.length; a += RAMP.step) {
       const a1 = Math.min(PAD.length, a + RAMP.step), wet = 1 - Math.min(1, Math.max(0, (a + 1) / 4)), tone = 0.94 + 0.1 * r();
       for (const [v0, v1, worn] of LANES) {
@@ -47,7 +49,7 @@ export function buildLanding(b: Builders, p: LandingPad, look: LandingLook, seed
       }
     }
     for (const side of [-1, 1]) for (let a = -1; a < PAD.length; a += 4)
-      onPad(b.concrete, p, a, Math.min(PAD.length, a + 4), side * (RAMP.halfWidth + 0.12), 0.12, RAMP.lift + 0.15, 0.4, KERB);
+      onPad(b.concrete, p, a, Math.min(PAD.length, a + 4), side * (RAMP.halfWidth + 0.12), 0.12, RAMP.lift + 0.15, 0.4, KERB, 0.02);
   }
 }
 

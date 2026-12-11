@@ -3,6 +3,7 @@ import { CLEAR_INLAND } from '../ancon/geometry';
 import type { StationLook } from '../data/eras';
 import { PAD, padFrame, padPoint, type LandingPad } from '../terrain/landingPads';
 import { LANDING_CLEARING } from '../vegetation/masks';
+import { BUILD_STATS } from '../ancon/vessels/common';
 import { corners, finish, makeBuilders, type Footprint } from './parts';
 import { buildStation, stationLayout, upstreamSign } from './station';
 import { rectsOverlap } from '../town/layout';
@@ -116,5 +117,14 @@ describe('station geometry', () => {
   test('the neighbour adds geometry only when present', () => {
     const n = (on: boolean) => build('woodZinc', on).wood!.attributes.position.count;
     expect(n(true)).toBeGreaterThan(n(false));
+  });
+  test('every look with walls sets its doors and windows in inset frames, and bevels its near edges', () => {
+    // 'none' and the open 'shelter' have no walls, so nothing to frame (the shelter's bench and posts still soften).
+    for (const look of ['woodThatch', 'woodZinc', 'concrete', 'concreteCanopy', 'museum'] as const) {
+      const f = BUILD_STATS.frames, v = BUILD_STATS.bevelled;
+      build(look, false);
+      expect(BUILD_STATS.frames - f, look).toBeGreaterThanOrEqual(1);
+      expect(BUILD_STATS.bevelled - v, look).toBeGreaterThanOrEqual(1);
+    }
   });
 });

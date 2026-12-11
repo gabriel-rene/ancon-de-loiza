@@ -61,8 +61,8 @@ const discX = (r: number, t: number, n: number) => cyl(r, r, t, n).rotateZ(Math.
 /** The burén: a whitewashed masonry block, its fire mouth facing inland; on top a griddle, the frame, the sunflowers and the candle. */
 function buren(b: Builders, f: Footprint, g: GroundAt) {
   const [gmin, gmax] = groundRange(f, g), top = gmax + BUREN_H, P = YARD_PAINT;
-  box(b.concrete, f, [2 * f.hx, top - gmin + 0.2, 2 * f.hz], 0, (top + gmin - 0.2) / 2, 0, P.masonry);
-  box(b.concrete, f, [2 * f.hx + 0.08, 0.07, 2 * f.hz + 0.08], 0, top + 0.035, 0, P.slab);
+  box(b.concrete, f, [2 * f.hx, top - gmin + 0.2, 2 * f.hz], 0, (top + gmin - 0.2) / 2, 0, P.masonry, 0, undefined, 0.025);   // whitewashed, worn round
+  box(b.concrete, f, [2 * f.hx + 0.08, 0.07, 2 * f.hz + 0.08], 0, top + 0.035, 0, P.slab, 0, undefined, 0.015);
   box(b.wood, f, [0.04, 0.32, 0.55], f.hx + 0.005, gmax + 0.3, 0, P.soot);   // fire mouth
   const t = top + 0.07;
   piece(b.iron, f, cyl(0.3, 0.3, 0.03, 12), -0.4, t + 0.015, 0.2, P.griddle);   // the griddle (burén)
@@ -85,8 +85,8 @@ function buren(b: Builders, f: Footprint, g: GroundAt) {
 function vivero(b: Builders, f: Footprint, g: GroundAt) {
   const [, gmax] = groundRange(f, g), h = 0.6, len = 2 * f.hx - 0.6, P = YARD_PAINT;
   for (const lz of [-f.hz / 2, f.hz / 2]) {
-    box(b.wood, f, [len, 0.05, 0.8], 0, gmax + h, lz, WOOD.base.getHex());
-    for (const lx of [-len / 2 + 0.1, len / 2 - 0.1]) for (const dz of [-0.33, 0.33]) box(b.wood, f, [0.07, h + 0.3, 0.07], lx, gmax + (h - 0.3) / 2, lz + dz, WOOD.dark.getHex());
+    box(b.wood, f, [len, 0.05, 0.8], 0, gmax + h, lz, WOOD.base.getHex(), 0, undefined, 0.01);
+    for (const lx of [-len / 2 + 0.1, len / 2 - 0.1]) for (const dz of [-0.33, 0.33]) box(b.wood, f, [0.07, h + 0.3, 0.07], lx, gmax + (h - 0.3) / 2, lz + dz, WOOD.dark.getHex(), 0, undefined, 0.008);
     for (let k = 0; k < 7; k++) {
       const lx = -len / 2 + 0.3 + (k * (len - 0.6)) / 6, dz = (k % 2 ? 0.18 : -0.18), s = 0.85 + 0.3 * ((k * 7 + (lz > 0 ? 3 : 0)) % 5) / 4;
       piece(b.concrete, f, cyl(0.11 * s, 0.08 * s, 0.18 * s, 6), lx, gmax + h + 0.025 + 0.09 * s, lz + dz, P.clay);
@@ -101,7 +101,7 @@ function vivero(b: Builders, f: Footprint, g: GroundAt) {
  */
 function container(b: Builders, f: Footprint, g: GroundAt) {
   const [gmin, gmax] = groundRange(f, g), base = (gmin + gmax) / 2, c = MUSEUM_PAINT.container, P = YARD_PAINT;
-  box(b.iron, f, [2 * f.hx, CONTAINER_H + base - gmin + 0.1, 2 * f.hz], 0, (CONTAINER_H + base + gmin - 0.1) / 2, 0, c);
+  box(b.iron, f, [2 * f.hx, CONTAINER_H + base - gmin + 0.1, 2 * f.hz], 0, (CONTAINER_H + base + gmin - 0.1) / 2, 0, c, 0, undefined, 0.02);   // its corner posts are rounded steel
   for (const s of [-1, 1]) {
     for (let k = 1; k < 12; k++) box(b.iron, f, [0.12, CONTAINER_H - 0.3, 0.05], -f.hx + (k * 2 * f.hx) / 12, base + CONTAINER_H / 2, s * (f.hz + 0.02), c);
     for (const y of [base + 0.08, base + CONTAINER_H - 0.08]) box(b.iron, f, [2 * f.hx + 0.02, 0.16, 0.08], 0, y, s * (f.hz + 0.02), P.rail);
@@ -114,5 +114,5 @@ export function buildMuseumYard(b: Builders, y: MuseumYard, g: GroundAt) {
   vivero(b, y.vivero, g);
   container(b, y.container, g);
   const [gmin, gmax] = groundRange(y.curb, g);
-  box(b.concrete, y.curb, [2 * y.curb.hx, gmax + 0.15 - gmin + 0.2, 2 * y.curb.hz], 0, (gmax + 0.15 + gmin - 0.2) / 2, 0, MUSEUM_PAINT.curb);
+  box(b.concrete, y.curb, [2 * y.curb.hx, gmax + 0.15 - gmin + 0.2, 2 * y.curb.hz], 0, (gmax + 0.15 + gmin - 0.2) / 2, 0, MUSEUM_PAINT.curb, 0, undefined, 0.02);
 }

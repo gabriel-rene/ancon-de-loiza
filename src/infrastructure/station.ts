@@ -6,7 +6,7 @@ import { padFrame, padPoint, type LandingPad } from '../terrain/landingPads';
 import { cellRng } from '../vegetation/rng';
 import type { DirtPatch } from './groundMask';
 import { buildMuseumYard, fitMuseum, MUSEUM_PAINT, museumYard, type MuseumYard } from './museum';
-import { box, corners, dirtOf, fitInland, fp, groundRange, toWorld, type Builders, type Footprint, type GroundAt } from './parts';
+import { box, corners, dirtOf, fitInland, fp, frame, FRAME_INSET, groundRange, toFootprint, toWorld, wall, type Builders, type Footprint, type GroundAt, type Opening } from './parts';
 import { regionAspect, regionUv, type SignRegion } from './signAtlas';
 
 /**
@@ -84,17 +84,46 @@ export function stationLayout(p: LandingPad, look: StationLook, neighbourGone: b
 // ---- pieces (footprint-local x, y, z → world) ----
 type B = Builders;
 
-/** Posts from 0.3 m inside the ground up to `top`, on a 3 × 2 grid. */
-function posts(b: B['wood'], f: Footprint, g: GroundAt, top: number, color: number, s = 0.22) {
+/** Chamfers (m, Look §10): sawn timber, cast concrete. */
+const BEVEL = { timber: 0.012, concrete: 0.02 } as const;
+/** Round zocos (piles) from 0.3 m inside the ground up to `top`, on a 3 × 2 grid; flat tops, as they carry the floor beams. */
+function posts(b: B['wood'], f: Footprint, g: GroundAt, top: number, color: number, r = 0.11) {
   for (const lx of [-f.hx + 0.3, 0, f.hx - 0.3]) for (const lz of [-f.hz + 0.3, f.hz - 0.3]) {
     const [x, z] = toWorld(f, lx, lz), gy = g(x, z) - 0.3;
-    b.box([s, top - gy, s], [x, (top + gy) / 2, z], color, 0, f.yaw);
+    b.post(r, top - gy, [x, gy, z], color, 0, 12);
   }
 }
-/** Gable roof, ridge along local Z, slabs in `mat`; gable ends as a triangular prism in wood. */
+/** The face a wall along `run` shows on its `n` side. */
+const faceOf = (run: 'x' | 'z', n: 1 | -1) => (run === 'x' ? (n > 0 ? 'z+' : 'z-') : n > 0 ? 'x+' : 'x-');
+/**
+ * Opening `o` in a wall along `run` whose face (towards `n`) is at local `faceAt`: its frame (in `fb`) and its leaf — the door,
+ * shutter or backing, `t` thick, in `lb` — with the leaf's face FRAME_INSET behind the wall's.
+ */
+function opening(fb: PartBuilder, lb: PartBuilder, f: Footprint, o: Opening, run: 'x' | 'z', faceAt: number, n: 1 | -1, frameColor: number, leafColor: number, t = 0.03) {
+  const x = run === 'x', d = faceAt - n * (FRAME_INSET + t / 2);
+  frame(fb, f, o.w, o.h, x ? o.u : faceAt, o.y, x ? faceAt : o.u, faceOf(run, n), frameColor);
+  if (x) box(lb, f, [o.w - 0.02, o.h - 0.02, t], o.u, o.y, d, leafColor); else box(lb, f, [t, o.h - 0.02, o.w - 0.02], d, o.y, o.u, leafColor);
+}
+/** The stretches of [u0, u1] left between `cuts` (sorted, inside it). */
+const between = (u0: number, u1: number, cuts: [number, number][]) => {
+  const out: [number, number][] = [];
+  let a = u0;
+  for (const [c0, c1] of cuts) { if (c0 > a) out.push([a, c0]); a = c1; }
+  if (u1 > a) out.push([a, u1]);
+  return out;
+};
+/**
+ * Gable roof, ridge along local Z, sheets in `mat`; gable ends as a triangular prism in wood. The sheets are thin (2.5 cm with
+ * their purlin); a fascia board under each eave and barge boards under the gable edges give the roof its edge.
+ */
 function gable(b: B, f: Footprint, top: number, mat: 'zinc' | 'wood', wall: number) {
-  const o = 0.5, run = f.hx + o, rise = Math.tan(ROOF_TILT) * run, len = run / Math.cos(ROOF_TILT);
-  for (const s of [-1, 1]) box(b[mat], f, [len, 0.04, 2 * f.hz + 2 * o], (s * run) / 2, top + rise / 2, 0, 0xffffff, -s * ROOF_TILT, mat === 'zinc' ? 'x' : undefined);   // zinc lines run down the slope
+  const o = 0.5, run = f.hx + o, rise = Math.tan(ROOF_TILT) * run, len = run / Math.cos(ROOF_TILT), L = 2 * f.hz + 2 * o, sheet = 0.025, edge = WOOD.dark.getHex();
+  for (const s of [-1, 1]) {
+    box(b[mat], f, [len, sheet, L], (s * run) / 2, top + rise / 2, 0, 0xffffff, -s * ROOF_TILT, mat === 'zinc' ? 'x' : undefined);   // zinc lines run down the slope
+    box(b.wood, f, [0.025, 0.14, L - 0.04], s * (run - 0.03), top - 0.085, 0, edge, 0, undefined, 0.008);   // fascia under the eave
+    const drop = (sheet / 2 + 0.06) / Math.cos(ROOF_TILT);
+    for (const t of [-1, 1]) box(b.wood, f, [len - 0.05, 0.12, 0.025], (s * run) / 2, top + rise / 2 - drop, t * (L / 2 - 0.03), edge, -s * ROOF_TILT, undefined, 0.008);   // barge boards
+  }
   const tri = new THREE.CylinderGeometry(1, 1, 2 * f.hz, 3, 1);
   tri.rotateX(-Math.PI / 2);
   const riseIn = Math.tan(ROOF_TILT) * f.hx;
@@ -109,23 +138,34 @@ function hip(b: B, f: Footprint, top: number, rise = 2.2, o = 0.7) {
   g.rotateY(Math.PI / 4);
   g.scale((f.hx + o) / 0.7071, 1, (f.hz + o) / 0.7071);
   g.translate(0, top + rise / 2 - 0.15, 0);
-  g.rotateY(f.yaw); g.translate(f.c[0], 0, f.c[1]);
-  b.thatch.add(g, 0xffffff);
+  b.thatch.add(toFootprint(g, f), 0xffffff);
+  // The thatch's cut edge: a band 0.22 m deep under the eave line, drawn in a little at its foot.
+  const e = new THREE.CylinderGeometry(1, 0.97, 0.22, 4, 1);
+  e.rotateY(Math.PI / 4);
+  e.scale((f.hx + o) / 0.7071, 1, (f.hz + o) / 0.7071);
+  e.translate(0, top - 0.15 - 0.11, 0);
+  b.thatch.add(toFootprint(e, f), 0xffffff);
 }
 
-function woodHouse(b: B, f: Footprint, g: GroundAt, wall: number, roof: 'thatch' | 'zinc', r: () => number) {
-  const [, gmax] = groundRange(f, g), floor = gmax + ZOCO, top = floor + WALL_H;
+/**
+ * A wooden house on round zocos: board walls 10 cm thick with the shutters (tormenteras, closed) and the door to the river
+ * set in frames in true openings, corner boards, two steps, a thatched hip roof or a zinc gable.
+ */
+function woodHouse(b: B, f: Footprint, g: GroundAt, wallColor: number, roof: 'thatch' | 'zinc', r: () => number) {
+  const [, gmax] = groundRange(f, g), floor = gmax + ZOCO, top = floor + WALL_H, T = 0.1;
   posts(b.wood, f, g, floor, PAINT.post);
-  box(b.wood, f, [2 * f.hx, 0.15, 2 * f.hz], 0, floor - 0.075, 0, WOOD.base.getHex());
-  for (const s of [-1, 1]) {
-    box(b.wood, f, [2 * f.hx, WALL_H, 0.1], 0, floor + WALL_H / 2, s * f.hz, wall);
-    box(b.wood, f, [0.1, WALL_H, 2 * f.hz], s * f.hx, floor + WALL_H / 2, 0, wall);
-    for (const t of [-1, 1]) box(b.wood, f, [0.12, WALL_H, 0.12], s * f.hx, floor + WALL_H / 2, t * f.hz, PAINT.trim);
-    for (const lx of [-f.hx / 2, f.hx / 2]) box(b.wood, f, [0.9, 1.0, 0.05], lx, floor + 1.5, s * (f.hz + 0.06), r() > 0.5 ? PAINT.band : PAINT.trim);   // shutters (tormenteras)
+  box(b.wood, f, [2 * f.hx, 0.15, 2 * f.hz], 0, floor - 0.075, 0, WOOD.base.getHex(), 0, undefined, BEVEL.timber);
+  const door: Opening = { u: 0, y: floor + 1.0, w: 0.9, h: 2.0 };
+  for (const s of [-1, 1] as const) {
+    const shutters: Opening[] = [-f.hx / 2, f.hx / 2].map((u) => ({ u, y: floor + 1.5, w: 0.9, h: 1.0 }));
+    wall(b.wood, f, 'x', s * f.hz, -f.hx, f.hx, floor, top, top, T, shutters, wallColor);
+    wall(b.wood, f, 'z', s * f.hx, -f.hz, f.hz, floor, top, top, T, s < 0 ? [door] : [], wallColor);
+    for (const t of [-1, 1]) box(b.wood, f, [0.12, WALL_H, 0.12], s * f.hx, floor + WALL_H / 2, t * f.hz, PAINT.trim, 0, undefined, BEVEL.timber);
+    for (const o of shutters) opening(b.wood, b.wood, f, o, 'x', s * (f.hz + T / 2), s, PAINT.trim, r() > 0.5 ? PAINT.band : PAINT.trim);
   }
-  box(b.wood, f, [0.05, 2.0, 0.9], -f.hx - 0.06, floor + 1.0, 0, PAINT.dark);   // door, facing the river
-  for (let k = 0; k < 2; k++) box(b.wood, f, [0.35, 0.18, 1.1], -f.hx - 0.25 - 0.35 * k, floor - 0.2 - 0.3 * k, 0, WOOD.dark.getHex());   // steps
-  if (roof === 'thatch') hip(b, f, top); else gable(b, f, top, 'zinc', wall);
+  opening(b.wood, b.wood, f, door, 'z', -f.hx - T / 2, -1, PAINT.trim, PAINT.dark);   // door, facing the river
+  for (let k = 0; k < 2; k++) box(b.wood, f, [0.35, 0.18, 1.1], -f.hx - 0.25 - 0.35 * k, floor - 0.2 - 0.3 * k, 0, WOOD.dark.getHex(), 0, undefined, BEVEL.timber);   // steps
+  if (roof === 'thatch') hip(b, f, top); else gable(b, f, top, 'zinc', wallColor);
 }
 
 /** Local yaw that turns a +Z-facing plane to face local `+x`, `-x`, `+z` or `-z`. */
@@ -155,13 +195,6 @@ function strut(b: PartBuilder, f: Footprint, p0: [number, number, number], p1: [
   g.translate((x0 + x1) / 2, (p0[1] + p1[1]) / 2, (z0 + z1) / 2);
   b.add(g, color);
 }
-/** A wall across local X (x0 → x1) at local z = lz, from y0 up to a top sloping from t0 (at x0) to t1 (at x1): an end wall under a shed roof. */
-function slopeWall(b: PartBuilder, f: Footprint, lz: number, x0: number, x1: number, y0: number, t0: number, t1: number, thick: number, color: number) {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(x0, y0), new THREE.Vector2(x1, y0), new THREE.Vector2(x1, t1), new THREE.Vector2(x0, t0)]),
-    { depth: thick, bevelEnabled: false });
-  g.translate(0, 0, lz - thick / 2); g.rotateY(f.yaw); g.translate(f.c[0], 0, f.c[1]);
-  b.add(g, color);
-}
 /** The El Ancón de Loíza sign, readable from both sides along local ±X: a painted board on short legs from `base`. */
 function loizaSign(b: B, f: Footprint, w: number, lx: number, lz: number, base: number, legs: number) {
   const h = w / regionAspect('loiza'), y = base + legs + h / 2;
@@ -181,36 +214,40 @@ function bar(b: B, f: Footprint, g: GroundAt, zs: 1 | -1, signOnRoof: boolean) {
   const slope = (BAR.eaveBack - BAR.eaveFront) / (2 * f.hx), tilt = Math.atan(slope);
   const roofY = (lx: number) => floor + BAR.eaveFront + (lx + f.hx) * slope;
   const low = Math.min(gmin, 0) - 0.7;
-  box(b.concrete, f, [2 * f.hx + 0.6, floor - low, 2 * f.hz + 0.3], -0.3, (floor + low) / 2, 0, PAINT.stone);   // river wall + floor
+  box(b.concrete, f, [2 * f.hx + 0.6, floor - low, 2 * f.hz + 0.3], -0.3, (floor + low) / 2, 0, PAINT.stone, 0, undefined, BEVEL.concrete);   // river wall + floor
   const dl = 2 * f.hz - room, dz = -zs * room / 2, rz = zs * (f.hz - room / 2);   // dining length and centre, room centre
-  // Dining room: half-walls on three sides, lettered on the river face; posts carry the roof.
-  for (const s of [-1, 1]) box(b.concrete, f, [0.2, half, dl], s * (f.hx - 0.1), floor + half / 2, dz, PAINT.maroon);
-  box(b.concrete, f, [2 * f.hx, half, 0.2], 0, floor + half / 2, -zs * (f.hz - 0.1), PAINT.maroon);
+  // Dining room: half-walls on three sides, lettered on the river face; round posts carry the roof.
+  for (const s of [-1, 1]) box(b.concrete, f, [0.2, half, dl], s * (f.hx - 0.1), floor + half / 2, dz, PAINT.maroon, 0, undefined, BEVEL.concrete);
+  box(b.concrete, f, [2 * f.hx, half, 0.2], 0, floor + half / 2, -zs * (f.hz - 0.1), PAINT.maroon, 0, undefined, BEVEL.concrete);
   decal(b.sign, f, 'barFront', dl - 0.3, half - 0.1, -f.hx - 0.012, floor + half / 2, dz, '-x');
   const n = Math.round(dl / 2.2);
   for (let k = 0; k < n; k++) for (const s of [-1, 1]) {
-    const lx = s * (f.hx - 0.1), lz = -zs * (f.hz - 0.15) + zs * (k * (dl - 0.15)) / n, top = roofY(lx);
-    box(b.wood, f, [0.14, top - floor - half, 0.14], lx, (top + floor + half) / 2, lz, WOOD.dark.getHex());
+    const lx = s * (f.hx - 0.1), lz = -zs * (f.hz - 0.15) + zs * (k * (dl - 0.15)) / n, top = roofY(lx), [x, z] = toWorld(f, lx, lz);
+    b.wood.post(0.07, top - floor - half, [x, floor + half, z], WOOD.dark.getHex(), 0, 12);
   }
-  // Closed room: maroon lower band, cream above, full height to the sloping roof.
+  // Closed room: maroon lower band, cream above, full height to the sloping roof; its doors stand in true openings, in frames.
+  const door = (u: number): Opening => ({ u, y: floor + 0.975, w: 0.85, h: 1.95 });
+  const riverDoors = [0.72, 0.28].map((t) => door(zs * (f.hz - room * t))).sort((a, c) => a.u - c.u), rampDoor = door(1.4);
+  const cuts = (os: Opening[]) => os.map((o): [number, number] => [o.u - o.w / 2, o.u + o.w / 2]);
   for (const s of [-1, 1]) {
-    const lx = s * (f.hx - 0.1), top = roofY(lx);
-    box(b.concrete, f, [0.2, half, room], lx, floor + half / 2, rz, PAINT.maroon);
-    box(b.concrete, f, [0.2, top - floor - half, room], lx, (top + floor + half) / 2, rz, PAINT.barCream);
+    const lx = s * (f.hx - 0.1), top = roofY(lx), os = s < 0 ? riverDoors : [];
+    for (const [u0, u1] of between(rz - room / 2, rz + room / 2, cuts(os))) box(b.concrete, f, [0.2, half, u1 - u0], lx, floor + half / 2, (u0 + u1) / 2, PAINT.maroon);
+    wall(b.concrete, f, 'z', lx, rz - room / 2, rz + room / 2, floor + half, top, top, 0.2, os, PAINT.barCream);
   }
   for (const lz of [zs * (f.hz - 0.1), zs * (f.hz - room)]) {
-    box(b.concrete, f, [2 * f.hx, half, 0.2], 0, floor + half / 2, lz, PAINT.maroon);
-    slopeWall(b.concrete, f, lz, -f.hx, f.hx, floor + half, roofY(-f.hx), roofY(f.hx), 0.2, PAINT.barCream);
+    const os = lz === zs * (f.hz - 0.1) ? [rampDoor] : [];
+    for (const [u0, u1] of between(-f.hx, f.hx, cuts(os))) box(b.concrete, f, [u1 - u0, half, 0.2], (u0 + u1) / 2, floor + half / 2, lz, PAINT.maroon);
+    wall(b.concrete, f, 'x', lz, -f.hx, f.hx, floor + half, roofY(-f.hx), roofY(f.hx), 0.2, os, PAINT.barCream);
   }
-  for (const t of [0.28, 0.72]) box(b.wood, f, [0.05, 1.95, 0.85], -f.hx - 0.03, floor + 0.975, zs * (f.hz - room * t), PAINT.dark);   // doors to the river
-  box(b.wood, f, [0.85, 1.95, 0.05], 1.4, floor + 0.975, zs * (f.hz + 0.03), PAINT.dark);   // door to the ramp
+  for (const o of riverDoors) opening(b.wood, b.wood, f, o, 'z', -f.hx, -1, WOOD.dark.getHex(), PAINT.dark);   // doors to the river
+  opening(b.wood, b.wood, f, rampDoor, 'x', zs * f.hz, zs, WOOD.dark.getHex(), PAINT.dark);   // door to the ramp
   decal(b.sign, f, 'barRest', 4.2, 4.2 / regionAspect('barRest'), -f.hx - 0.012, floor + 2.42, rz, '-x');
   decal(b.sign, f, 'barRest', 4.2, 4.2 / regionAspect('barRest'), 0, floor + 2.55, zs * (f.hz + 0.012), faceZ(zs));
   decal(b.sign, f, 'hielo', 1.5, 1.5 / regionAspect('hielo'), -1.5, floor + 1.45, zs * (f.hz + 0.012), faceZ(zs));
-  // Roof: zinc over everything, overhanging the river side; a dark fascia board along the low edge.
+  // Roof: thin zinc over everything, overhanging the river side; a dark fascia board along the low edge.
   const rc = (0.3 - over) / 2;
-  box(b.zinc, f, [2 * f.hx + over + 0.3, 0.04, 2 * f.hz + 0.5], rc, roofY(rc) + 0.02, 0, 0xc9ae92, tilt, 'x');   // rusted; lines run down the slope
-  box(b.wood, f, [0.04, 0.22, 2 * f.hz + 0.5], -f.hx - over, roofY(-f.hx - over) - 0.08, 0, WOOD.dark.getHex());
+  box(b.zinc, f, [2 * f.hx + over + 0.3, 0.025, 2 * f.hz + 0.5], rc, roofY(rc) + 0.0125, 0, 0xc9ae92, tilt, 'x');   // rusted; lines run down the slope
+  box(b.wood, f, [0.04, 0.22, 2 * f.hz + 0.5], -f.hx - over, roofY(-f.hx - over) - 0.08, 0, WOOD.dark.getHex(), 0, undefined, BEVEL.timber);
   for (const lz of [-f.hz + 0.5, 0, f.hz - 0.5]) strut(b.wood, f, [-f.hx, roofY(-f.hx) - 0.4, lz], [-f.hx - over + 0.05, roofY(-f.hx - over) - 0.02, lz], 0.1, WOOD.dark.getHex());
   if (signOnRoof) loizaSign(b, f, 8, 0.2, zs * 0.8, roofY(0.2), 0.45);
 }
@@ -225,7 +262,7 @@ function canopy(b: B, f: Footprint, g: GroundAt) {
   for (const lx of [-f.hx + 0.4, 0, f.hx - 0.4]) for (const s of [-1, 1]) {
     const lz = s * (f.hz - 0.3), [x, z] = toWorld(f, lx, lz), gy = g(x, z) - 0.3;
     if (lx === 0) b.concrete.cylinder(0.28, 0.3, top - gy, [x, (top + gy) / 2, z], PAINT.white, 'y', 12);
-    else box(b.iron, f, [0.22, top - gy, 0.22], lx, (top + gy) / 2, lz, PAINT.red);
+    else box(b.iron, f, [0.22, top - gy, 0.22], lx, (top + gy) / 2, lz, PAINT.red, 0, undefined, 0.008);   // steel box posts: rolled corners
   }
   // Trusses across the ramp over each post line: chords and a zigzag of diagonals.
   for (const lx of [-f.hx + 0.4, 0, f.hx - 0.4]) {
@@ -237,8 +274,8 @@ function canopy(b: B, f: Footprint, g: GroundAt) {
     }
   }
   for (const lz of [-f.hz + 0.05, -f.hz / 2, 0, f.hz / 2, f.hz - 0.05]) box(b.iron, f, [2 * f.hx + 0.2, 0.12, 0.08], 0, top - 0.12, lz, PAINT.red);   // purlins
-  for (const s of [-1, 1]) box(b.iron, f, [0.06, 0.3, 2 * f.hz + 0.4], s * (f.hx + 0.2), top - 0.05, 0, PAINT.red);   // fascia
-  box(b.zinc, f, [2 * f.hx + 0.4, 0.04, 2 * f.hz + 0.4], 0, top + 0.02, 0, 0xffffff);
+  for (const s of [-1, 1]) box(b.iron, f, [0.06, 0.3, 2 * f.hz + 0.4], s * (f.hx + 0.2), top - 0.05, 0, PAINT.red, 0, undefined, 0.008);   // fascia
+  box(b.zinc, f, [2 * f.hx + 0.4, 0.025, 2 * f.hz + 0.4], 0, top + 0.0125, 0, 0xffffff);
   loizaSign(b, f, 12, f.hx - 0.8, 0, top + 0.04, 0.35);
   // Weekend-trips board, double-sided, on two wires from the inland truss.
   const bw = 2.4, bh = bw / regionAspect('paseos'), by = top - deep - 1.0, bx = f.hx - 0.4;
@@ -261,59 +298,67 @@ const HOUSE_PAINT = {
  * caps and pillars; no awning and no iron gate (the wall runs on where it stood).
  */
 function casaCortijo(b: B, f: Footprint, g: GroundAt, zs: 1 | -1, paint: keyof typeof HOUSE_PAINT) {
-  const [gmin, gmax] = groundRange(f, g), floor = gmax + 0.3, H = 2.8, top = floor + H, c = HOUSE_PAINT[paint], museum = paint === 'museum';
+  const [gmin, gmax] = groundRange(f, g), floor = gmax + 0.3, H = 2.8, top = floor + H, c = HOUSE_PAINT[paint], museum = paint === 'museum', T = 0.2;
   const hz = f.hz - YARD / 2, cz = -zs * YARD / 2, front = cz + zs * hz, back = cz - zs * hz;   // house body
-  box(b.concrete, f, [2 * f.hx + 0.3, floor - gmin + 0.3, 2 * hz + 0.3], 0, (floor + gmin - 0.3) / 2, cz, 0xb9b4a8);   // plinth
-  for (const lz of [front - zs * 0.1, back + zs * 0.1]) box(b.concrete, f, [2 * f.hx, H, 0.2], 0, floor + H / 2, lz, c.wall);
-  for (const s of [-1, 1]) box(b.concrete, f, [0.2, H, 2 * hz - 0.4], s * (f.hx - 0.1), floor + H / 2, cz, c.wall);
-  box(b.concrete, f, [2 * f.hx + 0.5, 0.2, 2 * hz + 0.5], 0, top + 0.1, cz, 0xd8d2c4);   // flat roof
+  const cb = BEVEL.concrete, surround = museum ? MUSEUM_PAINT.wall : PAINT.white;   // window surrounds and sills: white
+  box(b.concrete, f, [2 * f.hx + 0.3, floor - gmin + 0.3, 2 * hz + 0.3], 0, (floor + gmin - 0.3) / 2, cz, 0xb9b4a8, 0, undefined, cb);   // plinth
+  // Walls with true openings: the porch and a jalousie window on the front (towards the street, +z × zs), two jalousie
+  // windows towards the river (−x), two grilled windows at the back. Doors and windows stand in frames in their reveals.
+  const px = -0.5, pw = 3.6, porch: Opening = { u: px, y: floor + 1.15, w: pw, h: 2.3 }, jal: Opening = { u: f.hx - 0.9, y: floor + 1.55, w: 0.9, h: 1.15 };
+  const river: Opening[] = [cz - hz / 2, cz + hz / 2].sort((a, d) => a - d).map((u) => ({ u, y: floor + 1.55, w: 0.95, h: 1.15 }));
+  const rear: Opening[] = [-f.hx / 2, f.hx / 2].map((u) => ({ u, y: floor + 1.6, w: 1.1, h: 1.0 }));
+  wall(b.concrete, f, 'x', front - zs * T / 2, -f.hx, f.hx, floor, top, top, T, [porch, jal], c.wall);
+  wall(b.concrete, f, 'x', back + zs * T / 2, -f.hx, f.hx, floor, top, top, T, rear, c.wall);
+  for (const s of [-1, 1]) wall(b.concrete, f, 'z', s * (f.hx - T / 2), cz - hz + 0.2, cz + hz - 0.2, floor, top, top, T, s < 0 ? river : [], c.wall);
+  box(b.concrete, f, [2 * f.hx + 0.5, 0.2, 2 * hz + 0.5], 0, top + 0.1, cz, 0xd8d2c4, 0, undefined, cb);   // flat roof
   for (const s of [-1, 1]) {
-    box(b.concrete, f, [2 * f.hx + 0.6, 0.32, 0.12], 0, top + 0.1, cz + s * (hz + 0.28), c.fascia);
-    box(b.concrete, f, [0.12, 0.32, 2 * hz + 0.6], s * (f.hx + 0.28), top + 0.1, cz, c.fascia);
+    box(b.concrete, f, [2 * f.hx + 0.6, 0.32, 0.12], 0, top + 0.1, cz + s * (hz + 0.28), c.fascia, 0, undefined, cb);
+    box(b.concrete, f, [0.12, 0.32, 2 * hz + 0.6], s * (f.hx + 0.28), top + 0.1, cz, c.fascia, 0, undefined, cb);
   }
-  // Front: the porch, a dark recess behind an iron grille, towards the river; a jalousie window at the inland end.
-  const px = -0.5, pw = 3.6;
-  box(b.wood, f, [pw, 2.3, 0.04], px, floor + 1.15, front + zs * 0.02, PAINT.dark);
-  for (let k = 0; k <= 12; k++) box(b.iron, f, [0.03, 2.3, 0.03], px - pw / 2 + (k * pw) / 12, floor + 1.15, front + zs * 0.06, PAINT.gate);
-  for (const y of [floor + 0.05, floor + 1.15, floor + 2.28]) box(b.iron, f, [pw, 0.05, 0.04], px, y, front + zs * 0.06, PAINT.gate);
-  box(b.wood, f, [0.9, 1.15, 0.03], f.hx - 0.9, floor + 1.55, front + zs * 0.015, PAINT.dark);
-  for (let k = 0; k < 7; k++) box(b.concrete, f, [0.86, 0.035, 0.1], f.hx - 0.9, floor + 1.06 + k * 0.165, front + zs * 0.06, PAINT.white);
+  // The porch: a dark recess, the depth of the wall, behind an iron grille in its opening.
+  box(b.wood, f, [pw, 2.3, 0.02], px, floor + 1.15, front - zs * (T - 0.02), PAINT.dark);
+  for (let k = 0; k <= 12; k++) box(b.iron, f, [0.03, 2.3, 0.03], px - pw / 2 + (k * pw) / 12, floor + 1.15, front - zs * 0.03, PAINT.gate);
+  for (const y of [floor + 0.05, floor + 1.15, floor + 2.25]) box(b.iron, f, [pw, 0.05, 0.04], px, y, front - zs * 0.03, PAINT.gate);
+  // The jalousie window on the front: white louvres in front of a dark backing, in a white surround.
+  opening(b.concrete, b.wood, f, jal, 'x', front, zs, surround, PAINT.dark);
+  for (let k = 0; k < 7; k++) box(b.concrete, f, [0.8, 0.035, 0.04], jal.u, floor + 1.06 + k * 0.165, front - zs * 0.025, PAINT.white);
   if (!museum) {   // the striped awning (gone by 2024)
     const aw = 4.4, ad = 1.3, lay = 0.45, ay = top - 0.3;
     decal(b.sign, f, 'stripes', aw, ad, px, ay - (ad / 2) * Math.sin(lay), front + zs * (ad / 2) * Math.cos(lay), faceZ(zs), lay);
     decal(b.sign, f, 'stripes', aw, 0.24, px, ay - ad * Math.sin(lay) - 0.12, front + zs * ad * Math.cos(lay), faceZ(zs));
     for (const t of [-1, 1]) strut(b.iron, f, [px + (t * aw) / 2, floor + 1.9, front], [px + (t * aw) / 2, ay - ad * Math.sin(lay), front + zs * ad * Math.cos(lay)], 0.03, PAINT.gate);
   }
-  // River side: two white jalousie windows (louvres).
-  for (const lz of [cz - hz / 2, cz + hz / 2]) {
-    box(b.wood, f, [0.03, 1.15, 0.95], -f.hx - 0.015, floor + 1.55, lz, PAINT.dark);
-    for (let k = 0; k < 7; k++) box(b.concrete, f, [0.1, 0.035, 0.9], -f.hx - 0.06, floor + 1.06 + k * 0.165, lz, PAINT.white, -0.35);
+  // River side: two white jalousie windows (tilted louvres).
+  for (const o of river) {
+    opening(b.concrete, b.wood, f, o, 'z', -f.hx, -1, surround, PAINT.dark);
+    for (let k = 0; k < 7; k++) box(b.concrete, f, [0.05, 0.035, 0.85], -f.hx + 0.015, floor + 1.06 + k * 0.165, o.u, PAINT.white, -0.35);
   }
-  for (const lx of [-f.hx / 2, f.hx / 2]) {   // street-far side: plain windows with grilles
-    box(b.iron, f, [1.1, 1.0, 0.05], lx, floor + 1.6, back - zs * 0.02, PAINT.dark);
-    for (let k = -1; k <= 1; k++) box(b.iron, f, [0.03, 1.0, 0.04], lx + k * 0.35, floor + 1.6, back - zs * 0.06, PAINT.gate);
+  for (const o of rear) {   // street-far side: plain windows with grilles
+    opening(b.concrete, b.iron, f, o, 'x', back, (-zs) as 1 | -1, surround, PAINT.dark);
+    for (let k = -1; k <= 1; k++) box(b.iron, f, [0.03, 0.98, 0.04], o.u + k * 0.35, o.y, back + zs * 0.025, PAINT.gate);
   }
-  // The small room on the roof, at the back corner towards the river.
-  const rx = -f.hx + 1.3, rz = back + zs * 1.2, rh = 2.0;
-  box(b.concrete, f, [2.2, rh, 2.0], rx, top + 0.2 + rh / 2, rz, PAINT.white);
-  box(b.concrete, f, [2.5, 0.22, 2.3], rx, top + 0.2 + rh + 0.11, rz, c.fascia);
-  box(b.wood, f, [0.04, 0.8, 0.7], rx - 1.12, top + 1.3, rz, PAINT.dark);
+  // The small room on the roof, at the back corner towards the river: its river face a skin with the window opening left out.
+  const rx = -f.hx + 1.3, rz = back + zs * 1.2, rh = 2.0, skin = 0.08, win: Opening = { u: rz, y: top + 1.3, w: 0.7, h: 0.8 };
+  box(b.concrete, f, [2.2 - skin, rh, 2.0], rx + skin / 2, top + 0.2 + rh / 2, rz, PAINT.white);
+  wall(b.concrete, f, 'z', rx - 1.1 + skin / 2, rz - 1, rz + 1, top + 0.2, top + 0.2 + rh, top + 0.2 + rh, skin, [win], PAINT.white);
+  opening(b.concrete, b.wood, f, win, 'z', rx - 1.1, -1, PAINT.white, PAINT.dark);
+  box(b.concrete, f, [2.5, 0.22, 2.3], rx, top + 0.2 + rh + 0.11, rz, c.fascia, 0, undefined, cb);
   // Yard wall along the street: orange-red, white caps and pillars; a wire gate and a red iron gate (museum: coral
   // wall, caps and pillars, the wall closed where the iron gate stood).
   const wz = zs * (f.hz - 0.12), wh = 1.0, gate = [gateX(f), 1.4] as const, iron = [-f.hx + 1.1, 1.8] as const;
   const start = museum ? -f.hx : iron[0] + iron[1] / 2;
   const runs: [number, number][] = [[start, gate[0] - gate[1] / 2], [gate[0] + gate[1] / 2, f.hx]];
   for (const [x0, x1] of runs) {
-    box(b.concrete, f, [x1 - x0, wh, 0.2], (x0 + x1) / 2, floor + wh / 2 - 0.15, wz, c.yard);
-    box(b.concrete, f, [x1 - x0, 0.06, 0.26], (x0 + x1) / 2, floor + wh - 0.12, wz, c.cap);
+    box(b.concrete, f, [x1 - x0, wh, 0.2], (x0 + x1) / 2, floor + wh / 2 - 0.15, wz, c.yard, 0, undefined, cb);
+    box(b.concrete, f, [x1 - x0, 0.06, 0.26], (x0 + x1) / 2, floor + wh - 0.12, wz, c.cap, 0, undefined, 0.015);
   }
   for (const s of [-1, 1]) {   // side walls back to the house
     const lz = (wz + front) / 2, len = Math.abs(wz - front);
-    box(b.concrete, f, [0.2, wh, len], s * (f.hx - 0.1), floor + wh / 2 - 0.15, lz, c.yard);
+    box(b.concrete, f, [0.2, wh, len], s * (f.hx - 0.1), floor + wh / 2 - 0.15, lz, c.yard, 0, undefined, cb);
   }
   const pillars = museum ? [-f.hx + 0.1, 0, gate[0] - gate[1] / 2 - 0.16, gate[0] + gate[1] / 2 + 0.16, f.hx - 0.1]
     : [-f.hx + 0.1, iron[0] + iron[1] / 2 + 0.16, 0, gate[0] - gate[1] / 2 - 0.16, gate[0] + gate[1] / 2 + 0.16, f.hx - 0.1];
-  for (const lx of pillars) box(b.concrete, f, [0.32, wh + 0.3, 0.32], lx, floor + (wh + 0.3) / 2 - 0.15, wz, c.pillar);
+  for (const lx of pillars) box(b.concrete, f, [0.32, wh + 0.3, 0.32], lx, floor + (wh + 0.3) / 2 - 0.15, wz, c.pillar, 0, undefined, cb);
   for (const y of [floor + 0.05, floor + 1.2]) box(b.iron, f, [gate[1], 0.04, 0.04], gate[0], y, wz, PAINT.gate);
   for (let k = 0; k <= 7; k++) box(b.iron, f, [0.02, 1.15, 0.02], gate[0] - gate[1] / 2 + (k * gate[1]) / 7, floor + 0.62, wz, PAINT.gate);
   if (!museum) box(b.iron, f, [iron[1], 1.5, 0.05], iron[0], floor + 0.6, wz, PAINT.fascia);
@@ -323,9 +368,9 @@ function shelter(b: B, f: Footprint, g: GroundAt) {
   const [, gmax] = groundRange(f, g), top = gmax + 2.2;
   for (const lx of [-f.hx + 0.2, f.hx - 0.2]) for (const lz of [-f.hz + 0.2, f.hz - 0.2]) {
     const [x, z] = toWorld(f, lx, lz), gy = g(x, z) - 0.3;
-    b.wood.cylinder(0.07, 0.09, top - gy, [x, (top + gy) / 2, z], WOOD.dark.getHex(), 'y', 6);
+    b.wood.post(0.08, top - gy, [x, gy, z], WOOD.dark.getHex(), 0, 12);   // round, flat-topped: they carry the roof
   }
-  box(b.wood, f, [0.4, 0.08, 2 * f.hz - 0.6], -f.hx + 0.6, gmax + 0.45, 0, WOOD.base.getHex());   // bench
+  box(b.wood, f, [0.4, 0.08, 2 * f.hz - 0.6], -f.hx + 0.6, gmax + 0.45, 0, WOOD.base.getHex(), 0, undefined, BEVEL.timber);   // bench
   hip(b, f, top, 1.6, 0.5);
 }
 

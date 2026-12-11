@@ -21,8 +21,8 @@ export interface InfraOutput {
 }
 /** One story-road strip mesh per surface in use (at most 2: the era's, and dirt approaches in `building`). */
 export interface RoadStrip { surface: RoadSurface; geometry: THREE.BufferGeometry }
-/** Spec 4a §5. */
-export const LIMITS = { drawCalls: 12, triangles: 40000 } as const;
+/** Spec 4a §5; Look §4 raised the triangles for the softened buildings and the lofted memorial car. */
+export const LIMITS = { drawCalls: 12, triangles: 70000 } as const;
 
 /** The station layout of one era, as buildInfrastructure lays it out. Pure and cheap (no geometry): the neighbours at the museum gate (2024) read it from here instead of building the infrastructure twice. */
 export function stationOf(i: Pick<InfraInput, 'infra' | 'pads' | 'bridgeWay' | 'dryAt'>): StationLayout {
