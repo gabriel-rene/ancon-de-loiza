@@ -21,6 +21,18 @@ export interface PoseInput {
   kind: PoseKind; phase: number; lean?: number; handL?: V3; handR?: V3; t?: number; seed?: number;
   /** 'sit' only: shins this far (rad) forward of upright, the legs stretched out as in a car's footwell (default 0: a bench). */
   legFwd?: number;
+  /**
+   * A blend from the pose kind `from` (mix 0) to `kind` (mix 1, the default): the scalar pose numbers of both kinds (leg
+   * swing and knee after the brace / rest fit, sway, lean, pelvis, chest, arm swing, elbow, head, stance) are interpolated
+   * and the matrices built once from them. `fromPhase` (default `phase`): the `from` kind's own phase, e.g. a stride held
+   * where it stopped.
+   */
+  from?: PoseKind; mix?: number; fromPhase?: number;
+  /**
+   * With `from`: the `from` pose's hands hang free (no target), so a hand target is the `kind` pose's only and blends in
+   * from the free (FK) hand with `mix`. Without it a hand target holds in both poses (a pole carried through the switch).
+   */
+  fromHandsFree?: boolean;
 }
 export interface FigurePose { parts: Float32Array; handL: V3; handR: V3; headTop: number }
 export const createFigurePose = (): FigurePose => ({ parts: new Float32Array(16 * PARTS.length), handL: [0, 0, 0], handR: [0, 0, 0], headTop: 0 });
@@ -105,8 +117,9 @@ export function solveTwoBone(root: V3, target: V3, l1: number, l2: number, hint:
 const TAU = Math.PI * 2, SIDES = [1, -1] as const, _P = {} as Proportions;
 const hip: V3 = [0, 0, 0], knee: V3 = [0, 0, 0], ankle: V3 = [0, 0, 0], sh: V3 = [0, 0, 0], el: V3 = [0, 0, 0], hint: V3 = [0, 0, 0];
 const wrist: V3 = [0, 0, 0], tip: V3 = [0, 0, 0];
-/** Per-side leg parameters (index 0 = left, 1 = right), reused every call. */
-const SW = [0, 0], KN = [0, 0], HDY = [0, 0], HDZ = [0, 0], HDX = [0, 0];
+const _elF: V3 = [0, 0, 0], _handF: V3 = [0, 0, 0], _elI: V3 = [0, 0, 0], _handI: V3 = [0, 0, 0], _tgt: V3 = [0, 0, 0];
+/** Per side (index 0 = left, 1 = right): the hip joint's offset from the pelvis centre, reused every call. */
+const HDY = [0, 0], HDZ = [0, 0], HDX = [0, 0];
 /** Per leg: hip, knee, ankle (x, y, z) — for fitting the skirt round the whole leg. */
 const LEG = new Float64Array(18);
 /** Skirt geometry's z-radius profile at depth t (0 top … 1 hem), in hem radii, less its folds (see geometry.ts). */
@@ -142,33 +155,44 @@ function legExt(P: Proportions, sw: number, k: number) { return P.thigh * Math.c
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/**
- * Figure-local part matrices for a pose (see PARTS). Figure frame: origin on the ground between the feet,
- * +Y up, +Z forward, +X the figure's left. Legs are sagittal FK with the longest leg grounded; feet pitch
- * with the shin in swing (heel-up toe-off, toe-up heel strike) and lie flat when grounded; arms are FK or
- * two-bone IK to the hand grip point. No allocation.
- */
-export function poseFigure(body: Body, input: PoseInput, out: FigurePose): FigurePose {
-  const P = proportions(body, _P), H = P.H, ph = input.phase, c = Math.sin(TAU * ph);
-  const t = input.t ?? 0, seed = input.seed ?? 0, breath = Math.sin(TAU * 0.25 * t + seed * 1.7);
-  let sway = 0, lean = 0.03, pelvisYaw = 0, pelvisRoll = 0, chestYaw = 0, chestRoll = 0, armSwing = 0, elbow = 0.25, headYaw = 0, headNod = 0;
+/** The scalar pose numbers of one kind (resolveKind): what a blend between two kinds interpolates. */
+interface KindScalars {
+  sway: number; lean: number; pelvisYaw: number; pelvisRoll: number; chestYaw: number; chestRoll: number; armSwing: number; elbow: number;
+  headYaw: number; headNod: number; stanceHalf: number;
+  /** Per side (0 = left): thigh swing and knee bend, after the brace / rest leg has been fitted to the ground. */
+  sw: [number, number]; kn: [number, number];
+}
+const kindScalars = (): KindScalars => ({ sway: 0, lean: 0, pelvisYaw: 0, pelvisRoll: 0, chestYaw: 0, chestRoll: 0, armSwing: 0, elbow: 0, headYaw: 0, headNod: 0, stanceHalf: 0, sw: [0, 0], kn: [0, 0] });
+const _KA = kindScalars(), _KB = kindScalars(), _KM = kindScalars();
+/** Pelvis rotation (yaw · roll · 30 % of the lean) into _qPelvis, and the hip joints' offsets from its centre into HDX / HDY / HDZ. */
+function pelvis(P: Proportions, k: KindScalars) {
+  _qPelvis.setFromEuler(_e.set(0.3 * k.lean, k.pelvisYaw, k.pelvisRoll, 'YZX'));
+  for (let i = 0; i < 2; i++) {
+    _v.set(SIDES[i] * P.hipHalf, 0, 0).applyQuaternion(_qPelvis);
+    HDX[i] = _v.x; HDY[i] = _v.y; HDZ[i] = _v.z;
+  }
+}
+/** The scalar pose numbers of `kind` at `ph` into `o` (the idle motion from input.t / seed). No allocation. */
+function resolveKind(body: Body, P: Proportions, kind: PoseKind, ph: number, input: PoseInput, o: KindScalars): KindScalars {
+  const H = P.H, c = Math.sin(TAU * ph), t = input.t ?? 0, seed = input.seed ?? 0, SW = o.sw, KN = o.kn;
+  o.sway = 0; o.lean = 0.03; o.pelvisYaw = 0; o.pelvisRoll = 0; o.chestYaw = 0; o.chestRoll = 0; o.armSwing = 0; o.elbow = 0.25; o.headYaw = 0; o.headNod = 0;
   // brace: side whose leg straightens (swing) to reach the ground; rest: side whose knee bends to rest its foot on it (−1: none).
-  let stanceHalf = P.hipHalf, brace = -1, rest = -1;
+  o.stanceHalf = P.hipHalf; let brace = -1, rest = -1;
   SW[0] = 0.04; SW[1] = -0.03; KN[0] = 0.05; KN[1] = 0.05;
-  switch (input.kind) {
+  switch (kind) {
     case 'stand': {
       // Contrapposto: weight on one straight leg (seeded side), the free knee relaxed, pelvis dropping on the free side,
       // shoulders counter-tilted; slow weight drift, breathing, head turns.
       const w = (seed & 1) === 0 ? 0 : 1, s = SIDES[w];
       SW[w] = 0.0; KN[w] = 0.02; SW[1 - w] = 0.1; KN[1 - w] = 0.2; rest = 1 - w;
-      sway = s * (0.012 + 0.003 * Math.sin(TAU * t / 13 + seed)) * H;
-      pelvisRoll = s * Math.atan2(0.02 * H, 2 * P.hipHalf);
-      chestRoll = -0.6 * pelvisRoll;
-      stanceHalf = 1.1 * P.hipHalf;
-      lean = input.lean ?? 0.02;
-      headYaw = 0.26 * Math.sin(TAU * t / 11 + seed) * (0.6 + 0.4 * Math.sin(TAU * t / 7 + seed * 2.3));
-      headNod = 0.04 * Math.sin(TAU * t / 9 + seed * 0.7);
-      elbow = 0.22;
+      o.sway = s * (0.012 + 0.003 * Math.sin(TAU * t / 13 + seed)) * H;
+      o.pelvisRoll = s * Math.atan2(0.02 * H, 2 * P.hipHalf);
+      o.chestRoll = -0.6 * o.pelvisRoll;
+      o.stanceHalf = 1.1 * P.hipHalf;
+      o.lean = input.lean ?? 0.02;
+      o.headYaw = 0.26 * Math.sin(TAU * t / 11 + seed) * (0.6 + 0.4 * Math.sin(TAU * t / 7 + seed * 2.3));
+      o.headNod = 0.04 * Math.sin(TAU * t / 9 + seed * 0.7);
+      o.elbow = 0.22;
       break;
     }
     case 'walk': {
@@ -176,61 +200,83 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
       SW[0] = 0.42 * c * ds; SW[1] = -SW[0];
       KN[0] = (0.1 + 0.6 * Math.max(0, Math.sin(TAU * ph + 1.9))) * dk;
       KN[1] = (0.1 + 0.6 * Math.max(0, Math.sin(TAU * ph + 1.9 + Math.PI))) * dk;
-      pelvisYaw = -0.1 * c;                  // the swinging hip leads (≈ ±6°)
-      chestYaw = -0.5 * pelvisYaw;           // shoulders counter-rotate
-      armSwing = -0.35 * Math.sin(TAU * (ph - 0.1)) * ds;   // arms lag the legs
-      stanceHalf = 0.75 * P.hipHalf;
-      lean = input.lean ?? 0.06;
-      headYaw = 0.08 * Math.sin(TAU * t / 9 + seed);
-      elbow = 0.3;
+      o.pelvisYaw = -0.1 * c;                  // the swinging hip leads (≈ ±6°)
+      o.chestYaw = -0.5 * o.pelvisYaw;         // shoulders counter-rotate
+      o.armSwing = -0.35 * Math.sin(TAU * (ph - 0.1)) * ds;   // arms lag the legs
+      o.stanceHalf = 0.75 * P.hipHalf;
+      o.lean = input.lean ?? 0.06;
+      o.headYaw = 0.08 * Math.sin(TAU * t / 9 + seed);
+      o.elbow = 0.3;
       break;
     }
     case 'pole': {
       // Walking into the pole: long stride, the forward knee bent, the rear leg driving straight.
       SW[0] = 0.5 * c; SW[1] = -SW[0];
       for (let i = 0; i < 2; i++) KN[i] = 0.03 + 0.45 * smooth(0, 0.45, SW[i]) + 0.35 * Math.max(0, Math.sin(TAU * ph + 1.9 + i * Math.PI)) * smooth(0.1, -0.3, SW[i]);
-      pelvisYaw = -0.06 * c; chestYaw = -0.5 * pelvisYaw;
-      stanceHalf = 0.85 * P.hipHalf;
-      lean = input.lean ?? 0.45;
-      headNod = -0.15;
+      o.pelvisYaw = -0.06 * c; o.chestYaw = -0.5 * o.pelvisYaw;
+      o.stanceHalf = 0.85 * P.hipHalf;
+      o.lean = input.lean ?? 0.45;
+      o.headNod = -0.15;
       break;
     }
     case 'sit':
       // Driver on a bench seat: thighs forward, shins upright, a slight lean back; arms go to the wheel via hand targets.
       SW[0] = SW[1] = SIT_SW; KN[0] = KN[1] = SIT_SW - (input.legFwd ?? 0);
-      stanceHalf = 1.2 * P.hipHalf;
-      lean = input.lean ?? -0.08;
-      headYaw = 0.12 * Math.sin(TAU * t / 10 + seed);
-      elbow = 0.6;
+      o.stanceHalf = 1.2 * P.hipHalf;
+      o.lean = input.lean ?? -0.08;
+      o.headYaw = 0.12 * Math.sin(TAU * t / 10 + seed);
+      o.elbow = 0.6;
       break;
     case 'haul':
       // Braced: lead leg forward and bent, rear leg straight with the heel down, weight rocking with the pull.
       // In a dress the stance is shorter (a hem limits it) and the brace comes more from the lean.
       SW[0] = body.dress ? 0.3 : 0.55; KN[0] = (body.dress ? 0.3 : 0.47) + 0.05 * c; KN[1] = 0; brace = 1;
-      lean = input.lean ?? -0.12 - 0.08 * c;
-      stanceHalf = 1.05 * P.hipHalf;
-      headNod = 0.08;
+      o.lean = input.lean ?? -0.12 - 0.08 * c;
+      o.stanceHalf = 1.05 * P.hipHalf;
+      o.headNod = 0.08;
       break;
   }
-  const up = 0.003 * H * breath;   // shoulder rise with the breath
-  // Pelvis: yaw · roll · 30 % of the lean.
-  _qPelvis.setFromEuler(_e.set(0.3 * lean, pelvisYaw, pelvisRoll, 'YZX'));
-  for (let i = 0; i < 2; i++) {
-    _v.set(SIDES[i] * P.hipHalf, 0, 0).applyQuaternion(_qPelvis);
-    HDX[i] = _v.x; HDY[i] = _v.y; HDZ[i] = _v.z;
-  }
+  pelvis(P, o);
   if (brace >= 0) {   // straighten the braced leg so it reaches the ground from the same hip height
-    const o = 1 - brace, reach = legExt(P, SW[o], KN[o]) - HDY[o] + HDY[brace];
+    const b = 1 - brace, reach = legExt(P, SW[b], KN[b]) - HDY[b] + HDY[brace];
     SW[brace] = -Math.acos(Math.min(1, reach / (P.thigh + P.shin)));
   }
   if (rest >= 0) {    // the free leg's knee takes up the dropped hip so its foot rests flat
-    const o = 1 - rest, reach = legExt(P, SW[o], KN[o]) - HDY[o] + HDY[rest];
+    const b = 1 - rest, reach = legExt(P, SW[b], KN[b]) - HDY[b] + HDY[rest];
     const cs = (reach - P.thigh * Math.cos(SW[rest])) / P.shin;
     if (cs < 1) KN[rest] = Math.max(KN[rest], SW[rest] + Math.acos(Math.max(-1, cs)));
   }
+  return o;
+}
+/** `o` = a + (b − a) · w, number by number. */
+function mixScalars(a: KindScalars, b: KindScalars, w: number, o: KindScalars): KindScalars {
+  o.sway = lerp(a.sway, b.sway, w); o.lean = lerp(a.lean, b.lean, w); o.pelvisYaw = lerp(a.pelvisYaw, b.pelvisYaw, w); o.pelvisRoll = lerp(a.pelvisRoll, b.pelvisRoll, w);
+  o.chestYaw = lerp(a.chestYaw, b.chestYaw, w); o.chestRoll = lerp(a.chestRoll, b.chestRoll, w); o.armSwing = lerp(a.armSwing, b.armSwing, w); o.elbow = lerp(a.elbow, b.elbow, w);
+  o.headYaw = lerp(a.headYaw, b.headYaw, w); o.headNod = lerp(a.headNod, b.headNod, w); o.stanceHalf = lerp(a.stanceHalf, b.stanceHalf, w);
+  for (let i = 0; i < 2; i++) { o.sw[i] = lerp(a.sw[i], b.sw[i], w); o.kn[i] = lerp(a.kn[i], b.kn[i], w); }
+  return o;
+}
+
+/**
+ * Figure-local part matrices for a pose (see PARTS). Figure frame: origin on the ground between the feet,
+ * +Y up, +Z forward, +X the figure's left. Legs are sagittal FK with the longest leg grounded; feet pitch
+ * with the shin in swing (heel-up toe-off, toe-up heel strike) and lie flat when grounded; arms are FK or
+ * two-bone IK to the hand grip point. A blend (`from`, `mix`) interpolates the two kinds' scalar pose numbers, never
+ * their matrices. No allocation.
+ */
+export function poseFigure(body: Body, input: PoseInput, out: FigurePose): FigurePose {
+  const P = proportions(body, _P), H = P.H;
+  const t = input.t ?? 0, seed = input.seed ?? 0, breath = Math.sin(TAU * 0.25 * t + seed * 1.7);
+  const mix = input.mix ?? 1, blend = input.from !== undefined && mix < 1;
+  let ks = resolveKind(body, P, input.kind, input.phase, input, _KA);
+  if (blend) ks = mixScalars(resolveKind(body, P, input.from!, input.fromPhase ?? input.phase, input, _KB), ks, mix, _KM);
+  const { sway, lean, pelvisYaw, chestYaw, chestRoll, armSwing, elbow, headYaw, headNod, stanceHalf } = ks, SW = ks.sw, KN = ks.kn;
+  pelvis(P, ks);
+  const up = 0.003 * H * breath;   // shoulder rise with the breath
   const hipH = Math.max(legExt(P, SW[0], KN[0]) - HDY[0], legExt(P, SW[1], KN[1]) - HDY[1]) + P.footH;
   let reachZ = 0, thighZ = 0;   // furthest ankle / thigh surface from the body line (hems must clear them)
-  const seated = input.kind === 'sit';
+  // How seated the figure is (a blend into or out of 'sit'): the dress's thighs and skirt follow the nearer pose.
+  const seatW = (input.kind === 'sit' ? (blend ? mix : 1) : 0) + (blend && input.from === 'sit' ? 1 - mix : 0), seated = seatW >= 0.5;
   for (let i = 0; i < 2; i++) {
     const s = SIDES[i], sw = SW[i], k = KN[i], L = i === 0;
     hip[0] = sway + HDX[i]; hip[1] = hipH + HDY[i]; hip[2] = HDZ[i];
@@ -257,7 +303,8 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
   // thighs leave through its front and the hem lies in the lap: nothing pushes it out.
   if (body.dress) put(out, 'tail', ZERO_MATRIX);
   else {
-    const r = TAIL_R * P.shoulderHalf, spread = seated ? 1 : Math.max(1, (thighZ + 0.006 * H) / (r * TAIL_Z));
+    const r = TAIL_R * P.shoulderHalf, free = Math.max(1, (thighZ + 0.006 * H) / (r * TAIL_Z));
+    const spread = seatW >= 1 ? 1 : seatW > 0 ? lerp(free, 1, seatW) : free;
     _v.set(0, 0.012 * H, 0).applyQuaternion(_qPelvis);
     put(out, 'tail', _m.compose(_p.set(sway + _v.x, hipH + _v.y, _v.z), _qPelvis, _s.set(r, (TAIL_LEN + 0.012) * H, r * spread)));
   }
@@ -311,20 +358,38 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     _v.set(s * P.shoulderHalf * 0.9, P.torso - 0.035 * H, 0).applyQuaternion(_qChest);
     sh[0] = sway + _v.x; sh[1] = hipH + _v.y + up; sh[2] = _v.z;
     const target = L ? input.handL : input.handR, hand = L ? out.handL : out.handR;
+    // How far the hand is on its target: 1 with one, 0 without, `mix` while one blends in from the free hand.
+    const hw = !target ? 0 : blend && input.fromHandsFree ? mix : 1;
     hint[0] = s * 0.4; hint[1] = -1; hint[2] = -0.5;
-    if (target) { solveTwoBone(sh, target, P.upperArm, P.foreArm, hint, el, hand); }
-    else {
+    if (hw < 1) {   // the free arm (FK)
       const a = L ? armSwing : -armSwing, b = a + elbow;
       el[0] = sh[0] + s * P.upperArm * 0.1; el[1] = sh[1] - P.upperArm * Math.cos(a); el[2] = sh[2] + P.upperArm * Math.sin(a);
       hand[0] = el[0] + s * P.foreArm * 0.03; hand[1] = el[1] - P.foreArm * Math.cos(b); hand[2] = el[2] + P.foreArm * Math.sin(b);
     }
+    if (hw >= 1) solveTwoBone(sh, target!, P.upperArm, P.foreArm, hint, el, hand);
+    else if (hw > 0) {
+      // A target blending in: it slides from the free hand, the IK hint turns from the free elbow to the usual one, and
+      // the joints move from the free arm's to the IK arm's (both ends exact: the free arm at 0, the IK arm at 1).
+      for (let j = 0; j < 3; j++) {
+        _elF[j] = el[j]; _handF[j] = hand[j]; _tgt[j] = lerp(hand[j], target![j], hw);
+        hint[j] = lerp((el[j] - sh[j]) / P.upperArm, hint[j], hw);
+      }
+      solveTwoBone(sh, _tgt, P.upperArm, P.foreArm, hint, _elI, _handI);
+      for (let j = 0; j < 3; j++) { el[j] = lerp(_elF[j], _elI[j], hw); hand[j] = lerp(_handF[j], _handI[j], hw); }
+    }
     const f = (P.foreArm - P.grip) / P.foreArm, g = P.handLen / P.foreArm;
     for (let j = 0; j < 3; j++) { const d = hand[j] - el[j]; wrist[j] = el[j] + d * f; tip[j] = wrist[j] + d * g; }
-    // Roll fallback: (end − root) × hint — the bend-plane normal for an IK arm, and +X (palms toward the body) for a hanging one.
-    const rx = hand[0] - sh[0], ry = hand[1] - sh[1], rz = hand[2] - sh[2];
-    _fb[0] = ry * hint[2] - rz * hint[1]; _fb[1] = rz * hint[0] - rx * hint[2]; _fb[2] = rx * hint[1] - ry * hint[0];
-    const fl = Math.hypot(_fb[0], _fb[1], _fb[2]);
-    if (fl > 1e-9) { _fb[0] /= fl; _fb[1] /= fl; _fb[2] /= fl; } else { _fb[0] = 1; _fb[1] = 0; _fb[2] = 0; }
+    // Roll fallback (it sets the roll only while the arm is straight): for a free arm +X, the side its bend-plane normal
+    // keeps to (the palms toward the body); for an IK arm (end − root) × hint, the normal of the plane IK bends it in;
+    // between the two while a target blends in.
+    _fb[0] = 1; _fb[1] = 0; _fb[2] = 0;
+    if (hw > 0) {
+      const rx = hand[0] - sh[0], ry = hand[1] - sh[1], rz = hand[2] - sh[2];
+      let x = ry * hint[2] - rz * hint[1], y = rz * hint[0] - rx * hint[2], z = rx * hint[1] - ry * hint[0], l = Math.hypot(x, y, z);
+      if (l > 1e-9) { x /= l; y /= l; z /= l; } else { x = 1; y = 0; z = 0; }
+      if (hw < 1) { x = lerp(1, x, hw); y *= hw; z *= hw; l = Math.hypot(x, y, z); if (l > 1e-9) { x /= l; y /= l; z /= l; } else { x = 1; y = 0; z = 0; } }
+      _fb[0] = x; _fb[1] = y; _fb[2] = z;
+    }
     limbRef(sh, el, hand, P.upperArm, P.foreArm, _fb, _ref);
     put(out, L ? 'upperArmL' : 'upperArmR', segmentMatrix(sh, el, P.rUpperArm, P.rUpperArm, _m, _ref));
     put(out, L ? 'foreArmL' : 'foreArmR', segmentMatrix(el, wrist, P.rForeArm, P.rForeArm, _m, _ref));

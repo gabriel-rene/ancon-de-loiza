@@ -2,7 +2,7 @@
 import { dressFigure, type FigureLook } from '../people/palettes';
 import type { PoseInput, PoseKind, V3 } from '../people/rig';
 import { hash3 } from '../vegetation/rng';
-import { type CrossingState, type CrossingTimings } from './crossing';
+import { EFFORT_RAMP, type CrossingState, type CrossingTimings } from './crossing';
 import { clamp01, fract, lerp, lerpAngle, smooth } from './ease';
 import { POLE_LEN } from './pole';
 import { haulerStationX, haulerZ, type SeatAnchor } from './seats';
@@ -68,6 +68,17 @@ export const WALK_SPEED = 1.4, STRIDE = 1.1, TURN_S = 0.8;
 export const HAUL_TURN = 0.58;
 /** Seconds into a leg when unloading starts. */
 export const moveEnd = (T: CrossingTimings) => T.load + T.castOff + T.cross + T.dock;
+
+/**
+ * Look §7: where a person's pose kind switches (stand → haul, walk → stand, push → recover…), the new pose blends in
+ * from the old over this many seconds after the switch, computed from the clock or the phase that triggers it (no state).
+ */
+export const POSE_BLEND_S = 0.4;
+/** Blend `f`'s pose in from `from` (its stride held at `fromPhase`, default the pose's own phase) when the switch was `since` s ago. */
+function blendIn(f: ActorFrame, from: PoseKind, since: number, fromPhase?: number, handsFree?: boolean) {
+  if (!(since > -1e-6 && since < POSE_BLEND_S)) return;   // (a hair early: the switch's own test may round the other way)
+  f.pose.from = from; f.pose.mix = smooth(Math.max(0, since) / POSE_BLEND_S); f.pose.fromPhase = fromPhase; f.pose.fromHandsFree = handsFree;
+}
 
 export const createActorFrame = (): ActorFrame => ({
   visible: true, pos: [0, 0, 0], yaw: 0, pose: { kind: 'stand', phase: 0 }, handL: [0, 0, 0], handR: [0, 0, 0],
@@ -302,15 +313,18 @@ function hauler(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f: Ac
   f.pose.kind = 'haul'; f.pose.phase = phi;
   f.pose.handL = toFigure(ropeHand(phi, st.travel, x, side, L, hL), f.pos, f.yaw, f.handL);
   f.pose.handR = toFigure(ropeHand(fract(phi + 0.5), st.travel, x, side, L, hR), f.pos, f.yaw, f.handR);
-  // Taking hold: the hands travel from where they hang to the rope as the effort builds (and back when docking).
-  const k = smooth(clamp01((w - 0.5) / 0.5)), H = a.look.height;
-  if (k < 1) { fromRest(f.handL, 1, H, k); fromRest(f.handR, -1, H, k); }
+  // Taking hold and letting go: the haul blends in from the stand (the hands from where they hang to the rope) after
+  // the effort passes HOLD at cast-off, and back out before it falls below it again while docking.
+  const T = spec.timings, tau = st.tLeg;
+  if (st.phase === 'castOff') blendIn(f, 'stand', tau - (T.load + HOLD_CAST_S), undefined, true);
+  else if (st.phase === 'dock') blendIn(f, 'stand', T.load + T.castOff + T.cross + HOLD_DOCK * T.dock - tau, undefined, true);
 }
-function fromRest(h: V3, sx: number, H: number, k: number) {
-  h[0] = lerp(sx * REST_HAND[0] * H, h[0], k); h[1] = lerp(REST_HAND[1] * H, h[1], k); h[2] = lerp(REST_HAND[2] * H, h[2], k);
-}
-/** A relaxed hand's grip point, figure-local in body heights (x toward the figure's left for the left hand). */
-const REST_HAND: V3 = [0.12, 0.46, 0.04];
+/** Haulers hold the rope while the effort is at least HOLD (where w = smooth(effort / 0.3) passes ½). */
+const HOLD = 0.15;
+/** Inverse of smoothstep on [0, 1]. */
+const unsmooth = (y: number) => 0.5 - Math.sin(Math.asin(1 - 2 * y) / 3);
+/** When the effort passes HOLD (crossing.ts): s into cast-off (effort = smooth(t / EFFORT_RAMP)), share of the dock (effort = 0.6 (1 − u)). */
+const HOLD_CAST_S = EFFORT_RAMP * unsmooth(HOLD), HOLD_DOCK = 1 - HOLD / 0.6;
 
 // ---- polers ----
 const strokeAt = (t: number, i: number) => fract(t / STROKE_S + i * 0.5);
@@ -318,8 +332,11 @@ function polerX(psi: number, tr: number, L: DeckLayout) {
   const xf = tr * (L.halfLength - 0.9), xb = -tr * (L.halfLength - 1.8);
   return psi < PUSH ? lerp(xf, xb, psi / PUSH) : lerp(xb, xf, (psi - PUSH) / (1 - PUSH));
 }
-const strokeOut = { x: 0, yaw: 0, kind: 'pole' as PoseKind, phase: 0 };
-/** The stroke t s after cast-off: deck x, facing, leg pose, pole shape into `out` (blended over TURN_S at each switch). */
+const strokeOut = { x: 0, yaw: 0, kind: 'pole' as PoseKind, phase: 0, from: 'walk' as PoseKind, fromPhase: 0, since: 0 };
+/**
+ * The stroke t s after cast-off: deck x, facing, leg pose, pole shape into `out` (blended over TURN_S at each switch);
+ * and the switch: the other pose kind (`from`), its stride where it stopped (`fromPhase`), `since` s ago.
+ */
 function stroke(t: number, i: number, side: number, z: number, tr: number, L: DeckLayout, rail: number, out: PoleShape) {
   const psi = strokeAt(t, i), push = psi < PUSH, u = push ? psi / PUSH : (psi - PUSH) / (1 - PUSH);
   const w = smooth(clamp01(((push ? psi : psi - PUSH) * STROKE_S) / TURN_S)), x = polerX(psi, tr, L);
@@ -329,6 +346,8 @@ function stroke(t: number, i: number, side: number, z: number, tr: number, L: De
   strokeOut.yaw = lerpAngle(faceDir(push ? tr : -tr, 0), faceDir(push ? -tr : tr, 0), w);
   strokeOut.kind = push ? 'pole' : 'walk';
   strokeOut.phase = fract((u * (2 * L.halfLength - 2.7)) / STRIDE);
+  strokeOut.from = push ? 'walk' : 'pole'; strokeOut.fromPhase = fract((2 * L.halfLength - 2.7) / STRIDE);
+  strokeOut.since = (push ? psi : psi - PUSH) * STROKE_S;
   return strokeOut;
 }
 function poler(a: Actor, st: CrossingState, { spec, layout: L }: ActorCtx, f: ActorFrame) {
@@ -342,6 +361,8 @@ function poler(a: Actor, st: CrossingState, { spec, layout: L }: ActorCtx, f: Ac
     set3(f.pos, x, L.deckY, z);
     f.yaw = lerpAngle(faceDir(x - from, 0), inboard, k);
     f.pose.kind = 'stand'; f.pose.phase = fract(tau * 0.1 + i * 0.3);
+    // …and the end of last leg's walk here (it stopped POLER_ARRIVE before the leg ended).
+    blendIn(f, 'walk', tau + POLER_ARRIVE, fract(Math.abs(x - from) / STRIDE));
     const kp = clamp01(tau / LIFT_SWING);   // lift stages ease themselves
     applyShape(mixShape(poleShape('carry', x, z, side, -tr, 0, L, sA), poleShape('upright', x, z, side, tr, 0, L, sB), kp, sE, true), f);
     return;
@@ -351,6 +372,9 @@ function poler(a: Actor, st: CrossingState, { spec, layout: L }: ActorCtx, f: Ac
     const x = s.x, yaw = s.yaw, kind = s.kind, phase = s.phase;
     set3(f.pos, x, L.deckY, z);
     f.pose.kind = kind; f.pose.phase = phase;
+    // Into the stroke from the idle stance at cast-off, then at each switch between push (pole) and recovery (walk).
+    if (t < POSE_BLEND_S) blendIn(f, 'stand', t);
+    else blendIn(f, s.from, s.since, s.fromPhase);
     // Cast-off: turn out of the idle stance toward where the stroke will be at TURN_S, and lower the upright
     // pole into the stroke over POLE_SWING.
     const kp = clamp01(t / POLE_SWING);   // lift stages ease themselves
@@ -361,18 +385,24 @@ function poler(a: Actor, st: CrossingState, { spec, layout: L }: ActorCtx, f: Ac
   }
   // Unload: draw the pole in and stand it upright where the stroke ended; wait until the helmsman has shipped his
   // pole and set off along the centre line, then carry it to the next leg's first stroke position.
-  const e = stroke(tEnd, i, side, z, tr, L, rail, sC), fromX = e.x, endYaw = e.yaw;
-  const toX = polerX(strokeAt(0, i), -tr, L), tw = polerWalkStart(spec, L), tArr = MOVE_END + T.unload - 0.3;
+  const e = stroke(tEnd, i, side, z, tr, L, rail, sC), fromX = e.x, endYaw = e.yaw, endKind = e.kind, endPhase = e.phase;
+  const toX = polerX(strokeAt(0, i), -tr, L), tw = polerWalkStart(spec, L), tArr = MOVE_END + T.unload - POLER_ARRIVE;
   const since = tau - MOVE_END, u = smooth(clamp01((tau - tw) / (tArr - tw))), x = lerp(fromX, toX, u);
   set3(f.pos, x, L.deckY, z);
   f.yaw = lerpAngle(lerpAngle(endYaw, inboard, smooth(clamp01(since / TURN_S))), faceDir(toX - fromX, 0), smooth(clamp01((tau - tw) / TURN_S)));
   f.pose.kind = tau > tw && u < 1 ? 'walk' : 'stand';
   f.pose.phase = tau > tw ? fract(Math.abs(x - fromX) / STRIDE) : fract(tau * 0.1 + i * 0.3);
+  // Out of the stroke where it stopped; into the walk; out of it on arrival.
+  if (tau < tw) blendIn(f, endKind, since, endPhase);
+  else if (u < 1) blendIn(f, 'stand', tau - tw);
+  else blendIn(f, 'walk', tau - tArr, fract(Math.abs(toX - fromX) / STRIDE));
   const lift = sC.tip[1] < rail, kIn = clamp01(since / (1.5 * POLE_SWING));   // a pole in the water is lifted in over the gunwale
   if (tau < tw) applyShape(mixShape(sC, poleShape('upright', x, z, side, tr, 0, L, sB), lift ? kIn : smooth(kIn), sE, lift), f);
   // Carried with the stroke's orientation (tip toward −travel), whichever way he walks: no reversal.
   else applyShape(mixShape(poleShape('upright', x, z, side, tr, 0, L, sB), poleShape('carry', x, z, side, tr, 0, L, sA), clamp01((tau - tw) / LIFT_SWING), sE, true), f);
 }
+/** Polers arrive at the next leg's first stroke position this long before the leg ends. */
+const POLER_ARRIVE = 0.3;
 /**
  * Polers start back to their next stroke position once the helmsman is on his way (his pole shipped). A lone poler
  * (1821, no helmsman) waits only until his own pole is lifted in (1.5 × POLE_SWING), so it never snaps upright.
@@ -413,6 +443,10 @@ function helmsman(st: CrossingState, clock: number, ctx: ActorCtx, f: ActorFrame
       const onDeck = Math.abs(x) <= L.halfLength, y = onDeck || !groundLocal ? L.deckY : groundLocal(x, z);
       set3(f.pos, x, y, z); f.yaw = dir;
       f.pose.kind = walking ? 'walk' : 'stand'; f.pose.phase = fract(walking ? (Math.abs(x - xEnd) + Math.abs(z)) / STRIDE : clock * 0.1);
+      // Each start and stop blends: off at the leg's start (he stood at the end of the last), the stop ashore, the start back.
+      if (tau < out1) blendIn(f, 'stand', tau);
+      else if (tau < back0) blendIn(f, 'walk', tau - out1, fract((Math.abs(xA - xEnd) + Math.abs(zA)) / STRIDE));
+      else blendIn(f, 'stand', tau - back0);
       applyShape(poleShape('carry', x, z + 0.3, 0, tr, 0, L, sA), f);
       return;
     }
@@ -426,6 +460,7 @@ function helmsman(st: CrossingState, clock: number, ctx: ActorCtx, f: ActorFrame
     set3(f.pos, xEnd, L.deckY, 0);
     f.yaw = lerpAngle(faceDir(tau0 > 0 ? tr : -tr, 0), 0, k);
     f.pose.kind = 'stand'; f.pose.phase = fract(clock * 0.1);
+    if (tau0 > 0) blendIn(f, 'walk', tau - tau0, 0);   // back from ashore: the walk's stride ended at 0 here
     applyShape(mixShape(poleShape('carry', xEnd, 0.3, 0, tr, 0, L, sA), steerShape(xEnd, tr, sweep, L, sB, groundLocal), kp, sE), f);
     return;
   }
@@ -435,6 +470,8 @@ function helmsman(st: CrossingState, clock: number, ctx: ActorCtx, f: ActorFrame
   set3(f.pos, x, L.deckY, 0);
   f.yaw = lerpAngle(0, faceDir(tr, 0), kTurn);
   f.pose.kind = tau > t0 && walked < d ? 'walk' : 'stand'; f.pose.phase = fract(tau > t0 ? walked / STRIDE : clock * 0.1);
+  if (walked < d) blendIn(f, 'stand', tau - t0);
+  else blendIn(f, 'walk', tau - t0 - d / WALK_SPEED, fract(d / STRIDE));
   // Ship: draw the pole in and stand it upright in front of him, then tip it forward into the tip-first carry — the
   // reversal happens in the vertical plane in front of him, sweeping nobody.
   const up = poleShape('upright', x, 0.3, 0, tr, 0, L, sD);
@@ -491,14 +528,17 @@ function passenger(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f:
     const arrived = lerpAngle(along, across, smooth(clamp01((b1 - bc) / TURN_S)));
     set3(f.pos, sx, L.deckY, sz); f.yaw = lerpAngle(arrived, spot.yaw, smooth(clamp01((tau - b1) / SPOT_TURN)));
     f.pose.kind = 'stand'; f.pose.phase = fract(clock * 0.1 + a.index * 0.37);
+    blendIn(f, 'walk', tau - b1, fract((Math.abs(sx - xIn) + lat) / STRIDE));
   } else if (tau < lc) {   // back across to the lane
     const u = (tau - l0) * V;
     set3(f.pos, sx, L.deckY, sz - toSpot * u); f.yaw = lerpAngle(spot.yaw, back, smooth(clamp01((tau - l0) / SPOT_TURN)));
     f.pose.phase = fract(u / STRIDE);
+    blendIn(f, 'stand', tau - l0);
   } else {   // off along the lane to the arrival end (vanishing at the deck edge until the landings exist, Phase 4)
     const u = (tau - lc) * V, joined = lerpAngle(spot.yaw, back, smooth(clamp01((lc - l0) / SPOT_TURN)));
     set3(f.pos, sx + tr * u, L.deckY, lz); f.yaw = lerpAngle(joined, along, smooth(clamp01((tau - lc) / SPOT_TURN)));
     f.pose.phase = fract((lat + u) / STRIDE);
+    blendIn(f, 'stand', tau - l0);
   }
 }
 
@@ -508,8 +548,10 @@ export const actorSeed = (a: Actor) => (hash3(ROLE_NO[a.role], a.index, 31) >>> 
 
 /** Where actor `a` is and what they do at this crossing state. Pure; writes into and returns `out`. */
 export function actorFrame(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, out: ActorFrame): ActorFrame {
-  out.visible = true; out.hasPole = false;
+  // Everything a role may leave unwritten is reset, so a frame never depends on the one computed before it.
+  out.visible = true; out.hasPole = false; out.pose.phase = 0; set3(out.handL, 0, 0, 0); set3(out.handR, 0, 0, 0);
   out.pose.handL = undefined; out.pose.handR = undefined; out.pose.lean = undefined;
+  out.pose.from = undefined; out.pose.mix = undefined; out.pose.fromPhase = undefined; out.pose.fromHandsFree = undefined;
   // Idle motion (breathing, weight drift, head turns) runs on the crossing clock, de-synchronised per person.
   out.pose.t = clock; out.pose.seed = actorSeed(a);
   if (a.role === 'hauler') hauler(a, st, clock, ctx, out);

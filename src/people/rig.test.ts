@@ -293,3 +293,59 @@ describe('restFigure', () => {
     expect(at(rest, 'handL', 0, -1, 0).y).toBeLessThan(at(rest, 'handL', 0, 0, 0).y);
   });
 });
+
+// ---- Look task 15: blends between pose kinds ------------------------------------------------------------------
+describe('pose blends', () => {
+  const H = 1.7, TL: V3 = [0.15, 1.15, 0.45], TR: V3 = [-0.12, 1.2, 0.5];
+  const diff = (a: FigurePose, b: FigurePose) => {
+    let m = 0;
+    for (let i = 0; i < a.parts.length; i++) m = Math.max(m, Math.abs(a.parts[i] - b.parts[i]));
+    for (let j = 0; j < 3; j++) m = Math.max(m, Math.abs(a.handL[j] - b.handL[j]), Math.abs(a.handR[j] - b.handR[j]));
+    return Math.max(m, Math.abs(a.headTop - b.headTop));
+  };
+  type Hands = 'free' | 'held' | 'taking hold';
+  const HANDS: Hands[] = ['free', 'held', 'taking hold'];
+  /** `held`: both poses hold the targets; `taking hold`: the targets are the kind pose's only (fromHandsFree). */
+  const blendInput = (kind: PoseKind, from: PoseKind, mix: number, hands: Hands): PoseInput => ({
+    kind, from, mix, phase: 0.37, fromPhase: 0.81, t: 2.5, seed: 9,
+    ...(hands === 'free' ? {} : { handL: TL, handR: TR, fromHandsFree: hands === 'taking hold' }),
+  });
+  test('mix 0 is the from pose and mix 1 the kind pose (every pair, matrices within 1e-6)', () => {
+    for (const dress of [false, true]) for (const from of KINDS) for (const kind of KINDS) for (const hands of HANDS) {
+      const b = { height: H, build: 1, dress }, tag = `${from}→${kind} ${dress ? 'dress' : 'trousers'} ${hands}`;
+      const targets = hands === 'free' ? {} : { handL: TL, handR: TR };
+      const a0 = poseFigure(b, blendInput(kind, from, 0, hands), createFigurePose());
+      const e0 = poseFigure(b, { kind: from, phase: 0.81, t: 2.5, seed: 9, ...(hands === 'held' ? targets : {}) }, createFigurePose());
+      expect(diff(a0, e0), `${tag} mix 0`).toBeLessThan(1e-6);
+      const a1 = poseFigure(b, blendInput(kind, from, 1, hands), createFigurePose());
+      const e1 = poseFigure(b, { kind, phase: 0.37, t: 2.5, seed: 9, ...targets }, createFigurePose());
+      expect(diff(a1, e1), `${tag} mix 1`).toBeLessThan(1e-6);
+    }
+  });
+  test('mix absent or 1 and no from: bit for bit the pose of before', () => {
+    for (const kind of KINDS) for (const targets of [false, true]) {
+      const base = inputAt(kind, 0.37, targets), a = poseFigure(body, base, createFigurePose());
+      for (const extra of [{ mix: 1 }, { from: 'walk' as PoseKind, mix: 1 }, { mix: 0.3 }]) {
+        const b = poseFigure(body, { ...base, ...extra }, createFigurePose());
+        expect(Array.from(b.parts), `${kind} ${JSON.stringify(extra)}`).toEqual(Array.from(a.parts));
+      }
+    }
+  });
+  test('stepping mix by 0.02: no part origin moves more than 0.03 × height a step, the feet stay at or above the ground', () => {
+    for (const dress of [false, true]) for (const from of KINDS) for (const kind of KINDS) for (const hands of HANDS) {
+      // A seated dress wears its thighs and a skirt over the shins: those switch at mix ½ (crew never blends a sitter).
+      if (dress && (from === 'sit' || kind === 'sit')) continue;
+      const b = { height: H, build: 1, dress };
+      let prev: Float32Array | null = null;
+      for (let i = 0; i <= 50; i++) {
+        const p = poseFigure(b, blendInput(kind, from, i * 0.02, hands), createFigurePose()), tag = `${from}→${kind} ${dress} ${hands} mix ${i * 0.02}`;
+        expect(footY(p), tag).toBeGreaterThan(-1e-6);
+        if (prev) for (const n of PARTS) {
+          const o = PART_INDEX[n] * 16 + 12;
+          expect(Math.hypot(p.parts[o] - prev[o], p.parts[o + 1] - prev[o + 1], p.parts[o + 2] - prev[o + 2]), `${tag} ${n}`).toBeLessThanOrEqual(0.03 * H);
+        }
+        prev = p.parts.slice();
+      }
+    }
+  });
+});

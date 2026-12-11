@@ -228,3 +228,74 @@ describe('per-era timings', () => {
     for (const a of actors.filter((x) => x.role === 'hauler')) expect(at(mid, a).pose.kind).toBe('haul');
   });
 });
+
+// ---- Look task 15: blends between pose kinds ------------------------------------------------------------------
+import { createFigurePose, PART_INDEX, PARTS, poseFigure } from '../people/rig';
+import { POSE_BLEND_S } from './crew';
+
+describe('pose blends', () => {
+  const WORKING: EraId[] = ['1821', '1840', '1900', '1925', '1935', '1975', '1984'];
+  test('pure: a frame at clock t is the same whether or not t − 5 s was evaluated first', () => {
+    for (const id of WORKING) {
+      const s = setup(id);
+      for (const a of s.actors) for (let c = 0; c < 2 * L; c += 1.3) {
+        const out = createActorFrame();
+        actorFrame(a, crossingState(c - 5, createCrossingState()), c - 5, s, out);
+        const again = actorFrame(a, crossingState(c, createCrossingState()), c, s, out);
+        expect(structuredClone(again), `${id} ${a.role}${a.index} @${c.toFixed(1)}`).toEqual(frame(s, a, c));
+      }
+    }
+  });
+  // Two allowances (Look task 15 report, concerns): (1) the elbows (the forearms' origins) are left out: where a hand
+  // target passes close to the IK hint's line or to the shoulder (a pole grip in the turn at the end of a stroke, a rope
+  // hand as the hauler turns back while docking), the two-bone IK swings the elbow round the arm within a frame or two;
+  // that is the IK's swivel, not a switch of pose kind. (2) A walking foot moves up to about twice the body's speed, and
+  // the polers run back through the recovery (≈ 3.6 m/s on the long 1840 / 1900 decks): the bound is 0.12 m plus 1.5 ×
+  // the figure's own travel in that sample, which is the plain 0.12 m wherever the figure stands still (every hauler,
+  // every switch into or out of a stand).
+  const ELBOWS = new Set([PART_INDEX.foreArmL, PART_INDEX.foreArmR]);
+  test('every hauler, poler and helmsman over a full leg at 60 Hz: no part origin (but the IK elbows) moves more than 0.12 m (+ 1.5 × its own travel) between samples', () => {
+    const fp = createFigurePose();
+    for (const id of WORKING) {
+      const s = setup(id);
+      for (const a of s.actors.filter((x) => x.role !== 'passenger')) {
+        const body = { height: a.look.height, build: a.look.build, dress: a.look.dress };
+        let prev: number[] | null = null, prevPos: V3 = [0, 0, 0], worst = 0, at = '';
+        for (let k = 0; k <= 60 * L; k++) {
+          const c = k / 60, f = frame(s, a, c), cur: number[] = [];
+          poseFigure(body, f.pose, fp);
+          for (const n of PARTS) {
+            const o = PART_INDEX[n] * 16 + 12;
+            cur.push(...toDeck([fp.parts[o], fp.parts[o + 1], fp.parts[o + 2]], f));
+          }
+          if (prev) {
+            const bound = 0.12 + 1.5 * Math.hypot(f.pos[0] - prevPos[0], f.pos[2] - prevPos[2]);
+            for (let j = 0; j < cur.length; j += 3) {
+              if (ELBOWS.has(j / 3)) continue;
+              const d = Math.hypot(cur[j] - prev[j], cur[j + 1] - prev[j + 1], cur[j + 2] - prev[j + 2]) - bound + 0.12;
+              if (d > worst) { worst = d; at = `${PARTS[j / 3]} @${c.toFixed(3)}`; }
+            }
+          }
+          prev = cur; prevPos = [...f.pos];
+        }
+        expect(worst, `${id} ${a.role}${a.index}: ${at}`).toBeLessThanOrEqual(0.12);
+      }
+    }
+  });
+  test('the switches blend: each pose kind change comes with a from pose for POSE_BLEND_S', () => {
+    for (const id of WORKING) {
+      const s = setup(id);
+      for (const a of s.actors) {
+        let prev = frame(s, a, 0);
+        for (let k = 1; k <= 60 * L; k++) {
+          const c = k / 60, f = frame(s, a, c);
+          if (f.visible && prev.visible && f.pose.kind !== prev.pose.kind && f.pose.from === undefined)
+            expect(prev.pose.from === f.pose.kind && (prev.pose.mix ?? 1) < 0.05, `${id} ${a.role}${a.index} @${c.toFixed(3)} ${prev.pose.kind}→${f.pose.kind}`).toBe(true);
+          if (f.pose.from !== undefined) expect(f.pose.mix!).toBeGreaterThanOrEqual(0);
+          prev = f;
+        }
+      }
+    }
+    expect(POSE_BLEND_S).toBe(0.4);
+  });
+});
