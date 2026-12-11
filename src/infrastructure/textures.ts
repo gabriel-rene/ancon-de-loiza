@@ -50,14 +50,14 @@ export function paintConcrete(): HTMLCanvasElement {
   return c;
 }
 
-/** Concrete relief: board-form lines (a groove and a raised lip at each board joint) and the dark specks as pits. */
+/**
+ * Concrete relief: the dark specks as pits, the light ones as grit. No form-board grooves: the 1975–86 ramp is poured
+ * in 1 m boxes, each with its own UV phase, so a groove across the tile broke at every box and the slab read as pavers;
+ * on the walls and piers the lines were below a pixel at every framed distance. The faint board tone stays in the colour map.
+ */
 export function paintConcreteHeight(): HTMLCanvasElement {
   const S = 512, [c, g] = canvas(S, S), L = concreteLayout(cellRng(0, 0, 8101));
   g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, S, S);
-  for (let y = 0; y < S; y += BOARD) {
-    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, y, S, 2);
-    g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(0, y + 2, S, 2);
-  }
   for (const { dark, x, y } of L.specks) {
     if (dark) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, y, 2, 2); }
     else { g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(x, y, 1.5, 1.5); }
