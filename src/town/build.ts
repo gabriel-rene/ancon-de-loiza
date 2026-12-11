@@ -5,7 +5,7 @@ import { buildHouse } from './houseMesh';
 import type { EraTown } from './town';
 
 /** Spec 4b §4. */
-export const TOWN_LIMITS = { drawCalls: 8, triangles: 40000 } as const;
+export const TOWN_LIMITS = { drawCalls: 8, triangles: 60000 } as const;
 export type TownParts = Partial<Record<InfraMaterialId, THREE.BufferGeometry>>;
 
 /** One era's houses and the church: one merged mesh per material in use (≤ 5). Pure. */

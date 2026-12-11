@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { finish, makeBuilders, triangleCount, type Footprint } from '../infrastructure/parts';
+import { finish, FRAME_INSET, makeBuilders, triangleCount, type Footprint } from '../infrastructure/parts';
 import { buildHouse, HOUSE, HOUSE_TRIANGLES } from './houseMesh';
 import { toLocal } from './layout';
 import type { House, HouseLook } from './town';
@@ -64,5 +64,39 @@ describe('house', () => {
     const rim = r.low.filter((q) => Math.abs(q.lx) > 0.1 || Math.abs(q.lz) > 0.1);   // the cone's base-cap centre sits at the base level too
     expect(rim.length).toBeGreaterThan(0);
     for (const q of rim) { expect(Math.abs(q.lx)).toBeGreaterThan(fp2.hx); expect(Math.abs(q.lz)).toBeGreaterThan(fp2.hz); }
+  });
+  test('Look 4b §10: 320 triangles per look, and each look carries fascia, frames and round stilts', () => {
+    expect(HOUSE_TRIANGLES).toBe(320);
+    const tri = (look: HouseLook) => Object.values(one(look)).reduce((n, g) => n + triangleCount(g!), 0);
+    expect(tri('hut')).toBeGreaterThan(160); expect(tri('wood')).toBeGreaterThan(160); expect(tri('concrete')).toBeGreaterThan(100);
+  });
+  const local = (look: HouseLook, mat: 'wood' | 'thatch' | 'concrete') => {
+    const p = one(look)[mat]!.attributes.position, v: { lx: number; lz: number; y: number }[] = [];
+    for (let i = 0; i < p.count; i++) { const [lx, lz] = toLocal(fp, p.getX(i), p.getZ(i)); v.push({ lx, lz, y: p.getY(i) }); }
+    return v;
+  };
+  test('stilts are round (six sides), not square posts', () => {
+    for (const look of ['hut', 'wood'] as const) {
+      const b = makeBuilders(); buildHouse(b, { id: 'x', look, fp, paint: 0x6f9f98 } as House, () => 0);   // flat ground: all four feet at one height
+      const p = finish(b).wood!.attributes.position, v: { lx: number; lz: number; y: number }[] = [];
+      for (let i = 0; i < p.count; i++) { const [lx, lz] = toLocal(fp, p.getX(i), p.getZ(i)); v.push({ lx, lz, y: p.getY(i) }); }
+      const yMin = Math.min(...v.map((q) => q.y));
+      const feet = new Set(v.filter((q) => q.y < yMin + 0.01).map((q) => `${q.lx.toFixed(3)},${q.lz.toFixed(3)}`));
+      expect(feet.size, look).toBeGreaterThanOrEqual(24);   // 4 stilts x 6 rim points (a box post has 4)
+    }
+  });
+  test('the door frame stands 5 cm proud of the leaf (the leaf is set into it)', () => {
+    for (const [look, mat] of [['hut', 'wood'], ['wood', 'wood'], ['concrete', 'concrete']] as const) {
+      const v = local(look, mat), front = -fp.hx - 0.055 - FRAME_INSET;   // the leaf's face is 5.5 cm out from the wall
+      expect(v.some((q) => Math.abs(q.lx - front) < 0.005), look).toBe(true);
+    }
+  });
+  test('wood house: a fascia board hangs under each eave edge', () => {
+    const v = local('wood', 'wood');
+    expect(Math.max(...v.map((q) => Math.abs(q.lz)))).toBeGreaterThan(fp.hz + HOUSE.eave - 0.1);
+  });
+  test('hut: a thicker thatch edge hangs below the roof rim', () => {
+    const r = shape('hut', 'thatch', fp2);   // flat ground: the wall top is at zoco + wall; the cone's rim sits 0.15 m below it
+    expect(r.yMin).toBeLessThan(HOUSE.zoco.hut + HOUSE.wall.hut - 0.2);
   });
 });

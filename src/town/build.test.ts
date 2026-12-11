@@ -13,6 +13,7 @@ describe('one era of town', () => {
     expect(townTriangles(parts)).toBeLessThanOrEqual(TOWN_LIMITS.triangles);
     expect(townTriangles(parts)).toBeGreaterThan(0);
   });
+  test('the limits are the Look §10 ones', () => { expect(TOWN_LIMITS).toEqual({ drawCalls: 8, triangles: 60000 }); });
   test('deterministic', () => {
     const e = ERAS[5], bank = e.river.bankOffset.value, f = placementFields(bank), g = (x: number, z: number) => sampleField(f, f.height, x, z);
     const a = buildTown(eraTown(bank, e), g), b = buildTown(eraTown(bank, e), g);
