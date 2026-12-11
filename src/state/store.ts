@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { getEra, type EraId } from '../data/eras';
 import { goldenHourAST } from '../geo/sun';
-import { detectQuality, resolveQuality, type Quality, type QualityMode } from '../quality';
+import { QUALITY, detectQuality, resolveQuality, type Quality, type QualityMode } from '../quality';
+import { setRelief } from '../shape/relief';
 import { detectLang, type Lang } from '../i18n/text';
 import { loadSoundPref, saveSoundPref } from '../sound/prefs';
 import { loadQualityPref } from './qualityPrefs';
@@ -63,5 +64,12 @@ export const useStore = create<AppState>((set) => ({
   look: (lookStep) => set((s) => ({ lookStep, lookSeq: s.lookSeq + 1 })),
   setSceneFailed: () => set({ sceneFailed: true }),
 }));
+
+/*
+ * Spec §6: relief (normal maps) is off on Low. Set from the start tier here, before any material exists (the memory
+ * ferry clones the shared vessel materials during the first render), and follow every tier change synchronously.
+ */
+setRelief(QUALITY[useStore.getState().quality].relief);
+useStore.subscribe((s, prev) => { if (s.quality !== prev.quality) setRelief(QUALITY[s.quality].relief); });
 
 export const useEra = () => getEra(useStore((s) => s.eraId));

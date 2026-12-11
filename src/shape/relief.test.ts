@@ -54,4 +54,12 @@ describe('addRelief / setRelief', () => {
     setRelief(true);
     expect(m.normalMap).toBe(tex);
   });
+  it('with relief off, a clone of a registered material has no normalMap (the memory ferry clones the shared materials)', () => {
+    const m = new THREE.MeshStandardMaterial(), tex = new THREE.Texture();
+    addRelief(m, tex);
+    setRelief(false);
+    expect(m.clone().normalMap).toBeNull();
+    setRelief(true);
+    expect(m.clone().normalMap).toBe(tex);
+  });
 });

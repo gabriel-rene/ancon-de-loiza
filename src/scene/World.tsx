@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
 import { QUALITY } from '../quality';
-import { setRelief } from '../shape/relief';
 import { useEra, useStore } from '../state/store';
 import { Backdrop } from './Backdrop';
 import { Post } from './post/Post';
@@ -20,7 +18,6 @@ import { NeighboursMesh } from '../community/NeighboursMesh';
 export function World() {
   const { near, far } = useWorldFields();
   const q = QUALITY[useStore((s) => s.quality)];
-  useEffect(() => { setRelief(q.relief); }, [q.relief]);
   const sun = useSun();
   const era = useEra();
   const frozen = useStore((s) => s.frozen);

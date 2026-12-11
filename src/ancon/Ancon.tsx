@@ -73,10 +73,13 @@ export function Ancon({ near, era, q, frozen, castShadow }: {
   useEffect(() => () => traffic.dispose(), [traffic]);
   useEffect(() => () => clearWakeUniforms(), []);
   // 2024 (spec §7.5): the memory ferry. The hull draws with its own clones of the shared vessel materials; the look
-  // (memory.ts) goes on those and on the crew's and ropes' own materials, and comes off again on unmount.
+  // (memory.ts) goes on those and on the crew's and ropes' own materials, and comes off again on unmount. A clone copies
+  // the shared material's relief as it is then, so the clones are re-made when the tier turns relief on or off (the store
+  // has already switched the shared ones); the old clones are disposed by the clean-up below.
   const memory = spec.memory;
   const shared = vesselMaterials();
-  const clones = useMemo(() => memory ? { wood: shared.wood.clone(), steel: shared.steel.clone(), iron: shared.iron.clone() } : null, [memory, shared]);
+  const clones = useMemo(() => memory ? { wood: shared.wood.clone(), steel: shared.steel.clone(), iron: shared.iron.clone() } : null,
+    [memory, shared, q.relief]);   // eslint-disable-line react-hooks/exhaustive-deps -- q.relief marks when the shared maps changed
   useEffect(() => clones ? () => { clones.wood.dispose(); clones.steel.dispose(); clones.iron.dispose(); } : undefined, [clones]);
   const mats = clones ?? shared;
   const memLook = useRef<MemoryLook | null>(null), reduced = useRef(false);
