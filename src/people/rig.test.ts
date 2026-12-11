@@ -188,30 +188,34 @@ function cellHashes(kind: PoseKind, dress: boolean, targets: boolean) {
   }
   return { geometry: g.digest('hex').slice(0, 16), exact: e.digest('hex').slice(0, 16) };
 }
-/** Taken from the code at 0ac2c82, before the roll change. (The two seated-dress cells: see below.) */
+/**
+ * Taken from the code at 0ac2c82, before the roll change. (The two seated-dress cells: see below.) The `geometry` of the
+ * cells with hands was re-taken at Look task 15, fix 1 (ruling R23): the two-bone IK's elbow direction became a continuous
+ * field (rig.ts armBend), which moves the IK elbows; the hands (`exact`) are where they were.
+ */
 const BEFORE: Record<string, { geometry: string; exact: string }> = {
   'stand/trousers/free': { geometry: '615978ef41d14524', exact: '4e800fdc280b9a72' },
-  'stand/trousers/hands': { geometry: '757648021dd54306', exact: '4fcdaa2fe50eadbb' },
+  'stand/trousers/hands': { geometry: '5d6a3a23eba3f518', exact: '4fcdaa2fe50eadbb' },
   'stand/dress/free': { geometry: '5a5e8524ebdd7b76', exact: '4e800fdc280b9a72' },
-  'stand/dress/hands': { geometry: '8515e70ba254a905', exact: '4fcdaa2fe50eadbb' },
+  'stand/dress/hands': { geometry: '08af88e15bbd86a0', exact: '4fcdaa2fe50eadbb' },
   'walk/trousers/free': { geometry: '0779f0c73ab036b9', exact: '4f656c9a19e24958' },
-  'walk/trousers/hands': { geometry: '2fb00cc9ed180243', exact: '2ee8a40c593bb412' },
+  'walk/trousers/hands': { geometry: '87c28dda3460b04f', exact: '2ee8a40c593bb412' },
   'walk/dress/free': { geometry: 'd7450b9b91b574ce', exact: '6c811a9f4deafbe2' },
-  'walk/dress/hands': { geometry: '75f6630e46db8d83', exact: '4fbaa321d9d16b3f' },
+  'walk/dress/hands': { geometry: 'bddeeaa7ec0b1d0f', exact: '4fbaa321d9d16b3f' },
   'haul/trousers/free': { geometry: '81aa0cac92587ff1', exact: '45b265b5aaab0c09' },
-  'haul/trousers/hands': { geometry: '61862ab3d2068b37', exact: 'b88a254d146da57a' },
+  'haul/trousers/hands': { geometry: '5b4430cddc2b5191', exact: 'b88a254d146da57a' },
   'haul/dress/free': { geometry: '0c5d3c9bc3338030', exact: 'aefb44fc6e7a78dc' },
-  'haul/dress/hands': { geometry: 'cdf66be5382a0c36', exact: '11c1496a90ecbd55' },
+  'haul/dress/hands': { geometry: 'daa2b288efa0f702', exact: '11c1496a90ecbd55' },
   'pole/trousers/free': { geometry: 'e3ffa57da86de98a', exact: '351580aad8790be2' },
-  'pole/trousers/hands': { geometry: '92dc28c2d06184f8', exact: 'b2ddad51f26b31a7' },
+  'pole/trousers/hands': { geometry: '29eaeb05434ed213', exact: 'b2ddad51f26b31a7' },
   'pole/dress/free': { geometry: '790309a3331ac954', exact: '351580aad8790be2' },
-  'pole/dress/hands': { geometry: '15ddef5a996b3b97', exact: 'b2ddad51f26b31a7' },
+  'pole/dress/hands': { geometry: 'cd00cb9d717fba47', exact: 'b2ddad51f26b31a7' },
   'sit/trousers/free': { geometry: '718b9c5a1fa206c8', exact: '0466772c32ba2253' },
-  'sit/trousers/hands': { geometry: '9ef0a2b2f6d6a758', exact: 'ee8fa5e95c5f1a55' },
+  'sit/trousers/hands': { geometry: 'adc44d8da5de5e02', exact: 'ee8fa5e95c5f1a55' },
   // A seated dress wears its thighs since Look task 12 (they were hidden, so their rows hashed as zeros: 3b3a0c2505372a9c
   // and 4a6003679d4fe49e at 0ac2c82). Every limb of these two cells is now the seated trousers cell's, bit for bit.
   'sit/dress/free': { geometry: '718b9c5a1fa206c8', exact: '0466772c32ba2253' },
-  'sit/dress/hands': { geometry: '9ef0a2b2f6d6a758', exact: 'ee8fa5e95c5f1a55' },
+  'sit/dress/hands': { geometry: 'adc44d8da5de5e02', exact: 'ee8fa5e95c5f1a55' },
 };
 
 describe('roll change: what it must not touch', () => {
@@ -331,7 +335,7 @@ describe('pose blends', () => {
       }
     }
   });
-  test('stepping mix by 0.02: no part origin moves more than 0.03 × height a step, the feet stay at or above the ground', () => {
+  test('stepping mix by 0.02: no part origin moves more than 0.03 × height a step, the feet stay at or above the ground (every pair but a dress into or out of sit: it switches its thighs and skirt at ½, PoseInput)', () => {
     for (const dress of [false, true]) for (const from of KINDS) for (const kind of KINDS) for (const hands of HANDS) {
       // A seated dress wears its thighs and a skirt over the shins: those switch at mix ½ (crew never blends a sitter).
       if (dress && (from === 'sit' || kind === 'sit')) continue;
@@ -362,7 +366,7 @@ describe('grip direction', () => {
       for (const [n, t, h, sh] of [['handL', base.handL!, p.handL, 'upperArmL'], ['handR', base.handR!, p.handR, 'upperArmR']] as const) {
         const m = mat(p, n), x = new THREE.Vector3().setFromMatrixColumn(m, 0).normalize();
         const fore = new THREE.Vector3(...h).sub(at(p, n === 'handL' ? 'foreArmL' : 'foreArmR', 0, 0, 0)).normalize();
-        if (fore.clone().cross(new THREE.Vector3(...g)).length() < 0.1) continue;   // a rod along the forearm (rig.ts GRIP_SIN1): the hand keeps the limb's roll
+        void fore;
         expect(Math.abs(x.dot(new THREE.Vector3(...g))), `${kind} ${i} ${n}`).toBeGreaterThanOrEqual(0.999);
         expect(at(p, n, 0, -0.5, 0).distanceTo(new THREE.Vector3(...h)), `${kind} ${i} ${n} grip point`).toBeLessThan(1e-6);   // (parts are float32)
         if (dist(t, at(p, sh, 0, 0, 0).toArray() as V3) < P.upperArm + P.foreArm - 1e-3) expect(dist(h, t)).toBeLessThan(1e-9);
@@ -371,14 +375,22 @@ describe('grip direction', () => {
     }
     expect(checked).toBeGreaterThan(500);
   });
-  test('without a grip direction every pose is bit for bit what it was before (hash of the parts at 27775ad)', () => {
+  // The hash was taken at 27775ad (180e26dc5479e118) and re-taken at Look task 15 fix 1, where the IK elbow direction became
+  // a continuous field (R23): that moves IK elbows with or without a grip. A zero grip, below, is still no grip.
+  test('without a grip direction every pose is bit for bit what it was before (hash of the parts, see above)', () => {
     const g = createHash('sha1');
     for (const kind of KINDS) for (const dress of [false, true]) for (let i = 0; i < 20; i++) {
       const ph = i * 0.05, tg = { handL: [0.15, 1.05 + 0.15 * Math.sin(6 * ph), 0.45] as V3, handR: [-0.12, 1.1 + 0.1 * Math.cos(5 * ph), 0.5] as V3 };
       for (const inp of [{ kind, phase: ph, t: ph * 7, seed: 3 }, { kind, phase: ph, t: ph * 7, seed: 3, ...tg }, { kind, phase: ph, from: 'stand' as PoseKind, mix: ph, fromHandsFree: true, ...tg }])
         g.update(Buffer.from(poseFigure({ height: 1.7, build: 1, dress }, inp, createFigurePose()).parts.buffer));
     }
-    expect(g.digest('hex').slice(0, 16)).toBe('180e26dc5479e118');
+    expect(g.digest('hex').slice(0, 16)).toBe('24206c71b43ea83d');
+  });
+  test('a zero grip (the fist open) is no grip, bit for bit', () => {
+    for (const kind of KINDS) for (let i = 0; i < 20; i++) {
+      const t = inputAt(kind, i * 0.05, true), z: V3 = [0, 0, 0];
+      expect(Array.from(poseFigure(body, { ...t, gripL: z, gripR: z }, createFigurePose()).parts)).toEqual(Array.from(poseFigure(body, t, createFigurePose()).parts));
+    }
   });
   test('a grip direction without a target, or with a free hand at mix 0, changes nothing', () => {
     const g: V3 = [1, 0, 0];

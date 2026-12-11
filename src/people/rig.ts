@@ -25,7 +25,7 @@ export interface PoseInput {
    * A blend from the pose kind `from` (mix 0) to `kind` (mix 1, the default): the scalar pose numbers of both kinds (leg
    * swing and knee after the brace / rest fit, sway, lean, pelvis, chest, arm swing, elbow, head, stance) are interpolated
    * and the matrices built once from them. `fromPhase` (default `phase`): the `from` kind's own phase, e.g. a stride held
-   * where it stopped.
+   * where it stopped. A dress does not blend into or out of 'sit': its thighs and skirt switch at mix ½.
    */
   from?: PoseKind; mix?: number; fromPhase?: number;
   /**
@@ -34,9 +34,10 @@ export interface PoseInput {
    */
   fromHandsFree?: boolean;
   /**
-   * Figure-local direction (unit; either sense) of what a hand with a target holds: the rope's tangent, the pole's axis.
-   * The fist then closes round it: the hand's X (body.ts GRIP_AXIS: the fist's hollow) lies along it, the grip point
-   * stays on the target. Turns in with the hand's weight on its target (`mix` while one blends in from a free hand).
+   * Figure-local direction of what a hand with a target holds: the rope's tangent, the pole's axis. Its length (≤ 1) is how
+   * far the fist has closed round it (1: fully). The hand's X (body.ts GRIP_AXIS: the fist's hollow) turns from the limb's
+   * roll toward it, in the sense given (the caller keeps that sense constant, so the hand never flips), by that length
+   * times the hand's weight on its target (`mix` while one blends in from a free hand); the grip point stays on the target.
    */
   gripL?: V3; gripR?: V3;
 }
@@ -156,63 +157,124 @@ function limbRef(root: V3, mid: V3, end: V3, l1: number, l2: number, fb: V3, out
 }
 
 /**
- * Below this sine of the angle between the forearm and the held rope or pole the hand keeps the limb's roll (a fist cannot
- * close across a rod lying along the arm); above GRIP_SIN1 it closes fully. A wide band: the forearm swings through it with
- * the stride (poles carried trailing along the arm) and the hand must turn gently, not snap. L
+ * How far a gripping hand's long axis leans off the forearm against the limb's roll (the wrist deviates sideways) as the
+ * rod comes in line with the forearm: GRIP_FLEX × cos² of the rod–forearm angle. 0 with the rod across the forearm (the
+ * long axis is then the forearm made perpendicular to the rod); with the rod along it the limb's roll alone sets the long
+ * axis, so the hand never spins round the rod as the forearm swings through its line. It vanishes only for a hand turned
+ * half round from the limb's roll with the rod about 34° off the forearm. L
  */
-const GRIP_SIN0 = 0.03, GRIP_SIN1 = 0.1;
-/** Most the wrist twists (hand against forearm, about the forearm); past it the forearm turns with the hand. L */
-const WRIST_MAX = (70 * Math.PI) / 180;
-/** Share of a gripping hand's turn (from the limb's roll) the forearm takes along its length (it pronates / supinates). L */
+const GRIP_FLEX = 1;
+/** Share of a gripping hand's turn (from the limb's roll, about the forearm) the forearm takes (it pronates / supinates). */
 const FOREARM_TWIST = 0.5;
-const _ga: V3 = [0, 0, 0], _gx0: V3 = [0, 0, 0], _gax: V3 = [0, 0, 0], _fref: V3 = [0, 0, 0], _mh = new THREE.Matrix4();
+/** Most a turn can be shared evenly: wrist and elbow then twist TWIST_MAX / 2 each (70°). */
+const TWIST_MAX = (140 * Math.PI) / 180;
 /**
- * The hand of an arm (elbow → grip point `hand`) holding a rope or pole along `grip`, its fist closed round it with weight
- * `w`: its X is the limb's roll reference (_ref, the forearm's X) turned toward `grip` (in the sense given: the caller keeps
- * it continuous, so the hand never flips), its long axis the forearm's direction made perpendicular to that X (the wrist
- * bends to put the fist across the rod), and its grip point (GRIP_AXIS.at) exactly on `hand`. Leaves the forearm's own X
- * in _gx0 and its direction in _gax. No allocation.
+ * The forearm's turn for a hand turned `th` (rad, −π…π) from the limb's roll: FOREARM_TWIST of it up to TWIST_MAX; past
+ * that it eases back to 0 at ±π, where the two senses of the turn meet (a turn of π either way is one pose: the forearm
+ * must agree from both sides, so it cannot be ±π/2 there). Beyond TWIST_MAX the wrist takes more than its share.
  */
-function gripMatrix(P: Proportions, el: V3, hand: V3, grip: V3, w: number, out: THREE.Matrix4): THREE.Matrix4 {
+function forearmTwist(th: number): number {
+  const a = Math.abs(th);
+  return a <= TWIST_MAX ? FOREARM_TWIST * th : Math.sign(th) * FOREARM_TWIST * TWIST_MAX * (Math.PI - a) / (Math.PI - TWIST_MAX);
+}
+const _ga: V3 = [0, 0, 0], _fref: V3 = [0, 0, 0], _mh = new THREE.Matrix4();
+/**
+ * A gripping arm's forearm roll reference (into `fref`) and hand matrix (into `out`), for the arm elbow → grip point `hand`
+ * holding a rope or pole along `grip`, the hand's weight on its target `w`:
+ * - the hand's X: the forearm's roll (_ref made perpendicular to the forearm) turned toward the grip direction, in the
+ *   sense given, by w × |grip| (|grip| ≤ 1: how far the fist has closed), exactly along it at 1;
+ * - the forearm's X: FOREARM_TWIST of the way from its roll to the hand's X about the forearm (the wrist takes the rest);
+ * - the hand's long axis: the forearm's direction leant toward the forearm's Z by GRIP_FLEX cos² (rod, forearm), made
+ *   perpendicular to the hand's X; never zero while the wrist twists < 90° (the rod then never lies in the forearm's
+ *   direction / Z plane but along the forearm itself, where the Z term is whole);
+ * - the grip point (GRIP_AXIS.at, y −½) exactly on `hand`.
+ * No allocation.
+ */
+function gripArm(P: Proportions, el: V3, hand: V3, grip: V3, w: number, fref: V3, out: THREE.Matrix4): THREE.Matrix4 {
   let ax = hand[0] - el[0], ay = hand[1] - el[1], az = hand[2] - el[2];
   const al = Math.hypot(ax, ay, az) || 1; ax /= al; ay /= al; az /= al;
-  _gax[0] = ax; _gax[1] = ay; _gax[2] = az;
-  // The forearm's X: the roll reference made perpendicular to the forearm (as segmentMatrix does).
+  // The forearm's roll: the limb's reference made perpendicular to the forearm (as segmentMatrix does).
   const k0 = _ref[0] * ax + _ref[1] * ay + _ref[2] * az;
   let x0 = _ref[0] - k0 * ax, y0 = _ref[1] - k0 * ay, z0 = _ref[2] - k0 * az;
   const l0 = Math.hypot(x0, y0, z0) || 1; x0 /= l0; y0 /= l0; z0 /= l0;
-  _gx0[0] = x0; _gx0[1] = y0; _gx0[2] = z0;
-  const gl = Math.hypot(grip[0], grip[1], grip[2]) || 1, gx = grip[0] / gl, gy = grip[1] / gl, gz = grip[2] / gl;
-  const sin = Math.hypot(ay * gz - az * gy, az * gx - ax * gz, ax * gy - ay * gx), k = w * smooth(GRIP_SIN0, GRIP_SIN1, sin);
+  const gl = Math.hypot(grip[0], grip[1], grip[2]);
+  const k = gl > 1e-9 ? w * Math.min(1, gl) : 0, gx = gl > 1e-9 ? grip[0] / gl : x0, gy = gl > 1e-9 ? grip[1] / gl : y0, gz = gl > 1e-9 ? grip[2] / gl : z0;
   let x = lerp(x0, gx, k), y = lerp(y0, gy, k), z = lerp(z0, gz, k);
   const xl = Math.hypot(x, y, z);
-  if (xl > 1e-6) { x /= xl; y /= xl; z /= xl; } else { x = x0; y = y0; z = z0; }   // (k ½ with the rod exactly against the roll: keep the roll)
-  // Long axis: the forearm's direction less its part along X.
-  const d = ax * x + ay * y + az * z;
-  let bx = ax - d * x, by = ay - d * y, bz = az - d * z;
-  const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
+  if (xl > 1e-6) { x /= xl; y /= xl; z /= xl; } else { x = x0; y = y0; z = z0; }   // (k ½ with the rod exactly against the roll)
+  // The long axis: the forearm's direction, less GRIP_FLEX cos² (rod, forearm) of the limb's roll (toward the side the
+  // rod runs to, so a hand closing round a rod along the forearm deviates sideways and never turns over), made
+  // perpendicular to the hand's X.
+  const d = x * ax + y * ay + z * az, mu = GRIP_FLEX * d * Math.abs(d);
+  let vx = ax - mu * x0, vy = ay - mu * y0, vz = az - mu * z0;
+  const vd = vx * x + vy * y + vz * z;
+  vx -= vd * x; vy -= vd * y; vz -= vd * z;
+  const bl = Math.hypot(vx, vy, vz) || 1, bx = vx / bl, by = vy / bl, bz = vz / bl;
+  // The hand's twist against the untwisted forearm (X x0, Y −a, Z x0 × −a), about the forearm: the twist of the
+  // swing–twist split of the rotation between them, 2 atan2(R02 − R20, 1 + trace) with R_ij = forearm axis i · hand axis j.
+  // The forearm takes its share of it (forearmTwist), turning about its Y (−a).
+  const z0x = -(y0 * az - z0 * ay), z0y = -(z0 * ax - x0 * az), z0z = -(x0 * ay - y0 * ax);   // x0 × (−a)
+  const hzx = -(y * bz - z * by), hzy = -(z * bx - x * bz), hzz = -(x * by - y * bx);   // hand Z = X × (−b)
+  const r00 = x0 * x + y0 * y + z0 * z, r11 = ax * bx + ay * by + az * bz, r22 = z0x * hzx + z0y * hzy + z0z * hzz;
+  const r02 = x0 * hzx + y0 * hzy + z0 * hzz, r20 = z0x * x + z0y * y + z0z * z;
+  const phi = forearmTwist(2 * Math.atan2(r02 - r20, 1 + r00 + r11 + r22)), c = Math.cos(phi), sn = Math.sin(phi);
+  // (−a) × x0
+  const cx = -(ay * z0 - az * y0), cy = -(az * x0 - ax * z0), cz = -(ax * y0 - ay * x0);
+  fref[0] = x0 * c + cx * sn; fref[1] = y0 * c + cy * sn; fref[2] = z0 * c + cz * sn;
   _ga[0] = hand[0] - bx * P.grip; _ga[1] = hand[1] - by * P.grip; _ga[2] = hand[2] - bz * P.grip;   // the wrist: GRIP_AXIS.at (y −½ = grip / handLen) on `hand`
   _rx.set(x, y, z); _ry.set(-bx, -by, -bz); _rz.crossVectors(_rx, _ry);
   return out.makeBasis(_rx.multiplyScalar(P.handT), _ry.multiplyScalar(P.handLen), _rz.multiplyScalar(P.handW)).setPosition(_ga[0], _ga[1], _ga[2]);
 }
 
 /**
- * The roll reference for a gripping hand's forearm: its own X (_gx0) turned about the forearm (_gax) toward the hand's X
- * by FOREARM_TWIST of the way, or further if the wrist would otherwise twist past WRIST_MAX. No allocation.
+ * The IK arm's elbow direction (into `out`, unit, perpendicular to `d`) for a shoulder → target direction `d` (unit),
+ * side `s` (+1 left): a smooth field over every direction but one, straight up from the shoulder, where no hand target
+ * goes. It is the field c (1 + p·d) − (c·d)(p + d), p = down, c = ARM_BEND(s): the flow of a constant vector under the
+ * stereographic projection from straight up, zero only there (the usual fixed hint, made perpendicular to d, has two zeros,
+ * along it and against it, and hand targets pass both: the elbow swung round the arm there). The elbow points back and out
+ * from a hanging arm, down and out from one reaching forward, up and back from one reaching down behind. No allocation.
  */
-function forearmRef(hand: THREE.Matrix4, out: V3): V3 {
-  const [x0, y0, z0] = _gx0, [ax, ay, az] = _gax;
-  _v.setFromMatrixColumn(hand, 0);
-  const d = _v.x * ax + _v.y * ay + _v.z * az;
-  const hx = _v.x - d * ax, hy = _v.y - d * ay, hz = _v.z - d * az;
-  // a × x0, and the signed angle about a from x0 to the hand's X
-  const cx = ay * z0 - az * y0, cy = az * x0 - ax * z0, cz = ax * y0 - ay * x0;
-  const th = Math.atan2(cx * hx + cy * hy + cz * hz, x0 * hx + y0 * hy + z0 * hz), at = Math.abs(th);
-  const phi = Math.sign(th) * Math.max(FOREARM_TWIST * at, at - WRIST_MAX), c = Math.cos(phi), s = Math.sin(phi);
-  out[0] = x0 * c + cx * s; out[1] = y0 * c + cy * s; out[2] = z0 * c + cz * s;
+function armBend(d: V3, s: number, out: V3): V3 {
+  const cx = ARM_BEND[0] * s, cz = ARM_BEND[2], cd = cx * d[0] + cz * d[2], a = 1 - d[1];
+  let x = cx * a - cd * d[0], y = -cd * (d[1] - 1), z = cz * a - cd * d[2];
+  const l = Math.hypot(x, y, z);
+  if (l > 1e-12) { x /= l; y /= l; z /= l; } else { x = s; y = 0; z = 0; }
+  out[0] = x; out[1] = y; out[2] = z;
   return out;
 }
+/** How far the arm from shoulder `sh` to target `t` reaches out: 0 folded in, 1 from ARM_REACH[1] of its length. */
+const reach = (sh: V3, t: V3, P: Proportions) => smooth(ARM_REACH[0], ARM_REACH[1], Math.hypot(t[0] - sh[0], t[1] - sh[1], t[2] - sh[2]) / (P.upperArm + P.foreArm));
+/**
+ * Reach (share of the arm's length) over which a gripping arm's elbow turns to the rod (gripBend): none with the hand
+ * folded in at the shoulder, where the turn would swing the elbow round as the hand passes close by. L
+ */
+const ARM_REACH: [number, number] = [0.35, 0.6];
+/**
+ * A gripping arm's elbow turns to the rod: add GRIP_BEND × (rod × d) (the elbow direction that puts the bend plane's normal,
+ * the limb's roll, along the rod) to the elbow direction `h` (unit), weighted by the grip (length ≤ 1) and `w` (the caller
+ * folds in the arm's reach, ARM_REACH). With GRIP_BEND < 1 the sum never vanishes, so it stays continuous. No allocation.
+ */
+function gripBend(h: V3, d: V3, grip: V3 | undefined, w: number): V3 {
+  if (!grip) return h;
+  const gl = Math.hypot(grip[0], grip[1], grip[2]);
+  if (gl < 1e-9) return h;
+  const tx = (grip[1] * d[2] - grip[2] * d[1]) / gl, ty = (grip[2] * d[0] - grip[0] * d[2]) / gl, tz = (grip[0] * d[1] - grip[1] * d[0]) / gl;
+  const k = GRIP_BEND * w * Math.min(1, gl);
+  h[0] += k * tx; h[1] += k * ty; h[2] += k * tz;
+  return h;
+}
+/** How far a gripping arm's elbow turns toward the rod (gripBend), < 1. L */
+const GRIP_BEND = 0.8;
+/** c of armBend's field (x times the side): the elbow of a hanging arm points this way, back and out. L */
+const ARM_BEND: V3 = [0.4, 0, -0.5];
+const _dir: V3 = [0, 0, 0];
 
+/** Unit direction from a to b (straight down if they meet). */
+function toward(a: V3, b: V3, out: V3): V3 {
+  const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], l = Math.hypot(x, y, z);
+  if (l < 1e-9) { out[0] = 0; out[1] = -1; out[2] = 0; } else { out[0] = x / l; out[1] = y / l; out[2] = z / l; }
+  return out;
+}
 function put(out: FigurePose, n: PartName, m: THREE.Matrix4) { m.toArray(out.parts, PART_INDEX[n] * 16); }
 /** Vertical extent of a leg (thigh swing sw, knee bend k). */
 function legExt(P: Proportions, sw: number, k: number) { return P.thigh * Math.cos(sw) + P.shin * Math.cos(sw - k); }
@@ -424,20 +486,21 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     const target = L ? input.handL : input.handR, hand = L ? out.handL : out.handR;
     // How far the hand is on its target: 1 with one, 0 without, `mix` while one blends in from the free hand.
     const hw = !target ? 0 : blend && input.fromHandsFree ? mix : 1;
-    hint[0] = s * 0.4; hint[1] = -1; hint[2] = -0.5;
     if (hw < 1) {   // the free arm (FK)
       const a = L ? armSwing : -armSwing, b = a + elbow;
       el[0] = sh[0] + s * P.upperArm * 0.1; el[1] = sh[1] - P.upperArm * Math.cos(a); el[2] = sh[2] + P.upperArm * Math.sin(a);
       hand[0] = el[0] + s * P.foreArm * 0.03; hand[1] = el[1] - P.foreArm * Math.cos(b); hand[2] = el[2] + P.foreArm * Math.sin(b);
     }
-    if (hw >= 1) solveTwoBone(sh, target!, P.upperArm, P.foreArm, hint, el, hand);
+    const grip = L ? input.gripL : input.gripR;
+    if (hw >= 1) solveTwoBone(sh, target!, P.upperArm, P.foreArm, gripBend(armBend(toward(sh, target!, _dir), s, hint), _dir, grip, reach(sh, target!, P)), el, hand);
     else if (hw > 0) {
       // A target blending in: it slides from the free hand, the IK hint turns from the free elbow to the usual one, and
       // the joints move from the free arm's to the IK arm's (both ends exact: the free arm at 0, the IK arm at 1).
-      for (let j = 0; j < 3; j++) {
-        _elF[j] = el[j]; _handF[j] = hand[j]; _tgt[j] = lerp(hand[j], target![j], hw);
-        hint[j] = lerp((el[j] - sh[j]) / P.upperArm, hint[j], hw);
-      }
+      for (let j = 0; j < 3; j++) { _elF[j] = el[j]; _handF[j] = hand[j]; _tgt[j] = lerp(hand[j], target![j], hw); }
+      gripBend(armBend(toward(sh, _tgt, _dir), s, hint), _dir, grip, hw * reach(sh, _tgt, P));
+      // (the free elbow's offset is added to the field, not lerped against it: the sum never vanishes, even with the free
+      // arm straight along the target's line)
+      for (let j = 0; j < 3; j++) hint[j] += (1 - hw) * (el[j] - sh[j]) / P.upperArm;
       solveTwoBone(sh, _tgt, P.upperArm, P.foreArm, hint, _elI, _handI);
       for (let j = 0; j < 3; j++) { el[j] = lerp(_elF[j], _elI[j], hw); hand[j] = lerp(_handF[j], _handI[j], hw); }
     }
@@ -456,10 +519,9 @@ export function poseFigure(body: Body, input: PoseInput, out: FigurePose): Figur
     }
     limbRef(sh, el, hand, P.upperArm, P.foreArm, _fb, _ref);
     put(out, L ? 'upperArmL' : 'upperArmR', segmentMatrix(sh, el, P.rUpperArm, P.rUpperArm, _m, _ref));
-    const grip = L ? input.gripL : input.gripR;
     if (grip && hw > 0) {
-      // The fist closes round the rope or pole; the forearm turns part way with it (forearmRef).
-      forearmRef(gripMatrix(P, el, hand, grip, hw, _mh), _fref);
+      // The fist closes round the rope or pole; the forearm turns part way with it.
+      gripArm(P, el, hand, grip, hw, _fref, _mh);
       put(out, L ? 'foreArmL' : 'foreArmR', segmentMatrix(el, wrist, P.rForeArm, P.rForeArm, _m, _fref));
       put(out, L ? 'handL' : 'handR', _mh);
     } else {

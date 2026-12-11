@@ -30,8 +30,8 @@ export interface ActorFrame {
   pose: PoseInput;
   /** Figure-local hand targets (pose.handL / handR point at these when set). */
   handL: V3; handR: V3;
-  /** Figure-local direction of what the hands hold (the rope's tangent, the pole's axis); pose.gripL / gripR point at it when set. */
-  grip: V3;
+  /** Figure-local direction of what each hand holds (the rope's tangent, the pole's axis), in that hand's sense; pose.gripL / gripR point at them when set. */
+  gripL: V3; gripR: V3;
   hasPole: boolean; poleTop: V3; poleTip: V3;
 }
 export interface ActorCtx {
@@ -83,7 +83,7 @@ function blendIn(f: ActorFrame, from: PoseKind, since: number, fromPhase?: numbe
 }
 
 export const createActorFrame = (): ActorFrame => ({
-  visible: true, pos: [0, 0, 0], yaw: 0, pose: { kind: 'stand', phase: 0 }, handL: [0, 0, 0], handR: [0, 0, 0], grip: [1, 0, 0],
+  visible: true, pos: [0, 0, 0], yaw: 0, pose: { kind: 'stand', phase: 0 }, handL: [0, 0, 0], handR: [0, 0, 0], gripL: [1, 0, 0], gripR: [1, 0, 0],
   hasPole: false, poleTop: [0, 0, 0], poleTip: [0, 0, 0],
 });
 
@@ -291,8 +291,10 @@ function applyShape(s: PoleShape, f: ActorFrame) {
   onPole(set3(hR, s.hr[0], s.hr[1], s.hr[2]), s.tip, dx / n, dy / n, dz / n);
   f.pose.handL = toFigure(hL, f.pos, f.yaw, f.handL);
   f.pose.handR = toFigure(hR, f.pos, f.yaw, f.handR);
-  // Both fists close round the pole, the hollow's sense up the pole (tip → top: it never flips).
-  f.pose.gripL = f.pose.gripR = dirToFigure(dx / n, dy / n, dz / n, f.yaw, f.grip);
+  // Both fists close round the pole: the right hand's hollow up the pole (tip → top), the left's down it. Each sense is
+  // constant (no flips), and these keep the twist from the limb's roll smallest over the legs (L: measured, see task 15).
+  f.pose.gripR = dirToFigure(dx / n, dy / n, dz / n, f.yaw, f.gripR);
+  f.pose.gripL = set3(f.gripL, -f.gripR[0], -f.gripR[1], -f.gripR[2]);
 }
 
 // ---- rope haulers ----
@@ -324,14 +326,23 @@ function hauler(a: Actor, st: CrossingState, clock: number, ctx: ActorCtx, f: Ac
   f.pose.handR = toFigure(ropeHand(fract(phi + 0.5), st.travel, x, side, L, hR), f.pos, f.yaw, f.handR);
   // The fists close round the rope (it runs along deck x), in the sense that keeps each palm on its side: forward for
   // the haulers to port of it, back for those to starboard (L: the sense with the least wrist twist over a leg).
-  const g = dirToFigure(1, 0, 0, f.yaw, f.grip), sg = (g[2] < 0 ? -1 : 1) * side;
+  // Taking hold: the hands travel from where they hang to the rope as the effort builds (and back when docking), and the
+  // fists close round the rope (|grip| = how far) as they reach it.
+  const k = smooth(clamp01((w - 0.5) / 0.5)), H = a.look.height;
+  if (k < 1) { fromRest(f.handL, 1, H, k); fromRest(f.handR, -1, H, k); }
+  const g = dirToFigure(1, 0, 0, f.yaw, f.gripL), sg = (g[2] < 0 ? -k : k) * side;
   f.pose.gripL = f.pose.gripR = set3(g, g[0] * sg, g[1] * sg, g[2] * sg);
-  // Taking hold and letting go: the haul blends in from the stand (the hands from where they hang to the rope) after
-  // the effort passes HOLD at cast-off, and back out before it falls below it again while docking.
+  // The pose kind: the haul blends in from the stand (the hands from where they hang, the free arm's, to their targets at
+  // rest beside the hips) after the effort passes HOLD at cast-off, and back out before it falls below it while docking.
   const T = spec.timings, tau = st.tLeg;
   if (st.phase === 'castOff') blendIn(f, 'stand', tau - (T.load + HOLD_CAST_S), undefined, true);
   else if (st.phase === 'dock') blendIn(f, 'stand', T.load + T.castOff + T.cross + HOLD_DOCK * T.dock - tau, undefined, true);
 }
+function fromRest(h: V3, sx: number, H: number, k: number) {
+  h[0] = lerp(sx * REST_HAND[0] * H, h[0], k); h[1] = lerp(REST_HAND[1] * H, h[1], k); h[2] = lerp(REST_HAND[2] * H, h[2], k);
+}
+/** A relaxed hand's grip point, figure-local in body heights (x toward the figure's left for the left hand). */
+const REST_HAND: V3 = [0.12, 0.46, 0.04];
 /** Haulers hold the rope while the effort is at least HOLD (where w = smooth(effort / 0.3) passes ½). */
 const HOLD = 0.15;
 /** Inverse of smoothstep on [0, 1]. */
@@ -565,7 +576,7 @@ export function actorFrame(a: Actor, st: CrossingState, clock: number, ctx: Acto
   out.visible = true; out.hasPole = false; out.pose.phase = 0; set3(out.handL, 0, 0, 0); set3(out.handR, 0, 0, 0);
   out.pose.handL = undefined; out.pose.handR = undefined; out.pose.lean = undefined;
   out.pose.from = undefined; out.pose.mix = undefined; out.pose.fromPhase = undefined; out.pose.fromHandsFree = undefined;
-  out.pose.gripL = undefined; out.pose.gripR = undefined; set3(out.grip, 1, 0, 0);
+  out.pose.gripL = undefined; out.pose.gripR = undefined; set3(out.gripL, 1, 0, 0); set3(out.gripR, 1, 0, 0);
   // Idle motion (breathing, weight drift, head turns) runs on the crossing clock, de-synchronised per person.
   out.pose.t = clock; out.pose.seed = actorSeed(a);
   if (a.role === 'hauler') hauler(a, st, clock, ctx, out);
