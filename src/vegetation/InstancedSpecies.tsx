@@ -26,6 +26,12 @@ interface VariantLod {
   /** LOD0 part meshes (main view and reflection; they cast no shadow); they share one instanceMatrix attribute laid out [n0 | n1]. */
   parts: THREE.InstancedMesh[]; partMatrix: THREE.InstancedBufferAttribute;
   /**
+   * Parts with a coarse twin (`PlantPart.lo`): the full mesh (in `nearOnly`) draws only the n0 plants within
+   * reflLod0, and its twin in `ring` draws the n1 ring from `ringMatrix` (main view only; the reflection shows
+   * the ring as cards).
+   */
+  nearOnly: Set<THREE.InstancedMesh>; ring: THREE.InstancedMesh[]; ringMatrix: THREE.InstancedBufferAttribute | null;
+  /**
    * Shadow-pass twins of the casting parts, over the LOD0 instances in the sun's shadow box (in
    * view or not). They keep count 0 outside the shadow pass (three skips zero-instance draws).
    */
@@ -37,6 +43,7 @@ interface VariantLod {
   cards: THREE.InstancedMesh;
   /** Reused update-range records (no per-commit allocation). */
   partRange: { start: number; count: number }; cardRange: { start: number; count: number }; castRange: { start: number; count: number };
+  ringRange: { start: number; count: number };
 }
 
 /** Per-variant impostor: baked texture, crossed-card geometry and its card materials. */
@@ -195,18 +202,29 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
       const b: VariantLod = {
         matrices, xs, zs, rs, ys, ls, near: new Uint32Array(n), far: new Uint32Array(n), cast: new Uint32Array(n), n0: 0, n1: 0, nFar: 0, nCast: 0,
         parts: [], partMatrix, shadows: [], castMatrix, cards: null!,
+        nearOnly: new Set(), ring: [], ringMatrix: null,
         partRange: { start: 0, count: 0 }, cardRange: { start: 0, count: 0 }, castRange: { start: 0, count: 0 },
+        ringRange: { start: 0, count: 0 },
       };
       const partMeshes = parts.map((p) => {
         const m = newInstanced(p.geometry, materials[p.name], n);
         m.instanceMatrix = partMatrix;
         m.name = `veg-lod0-${p.name}-${name}-${v}`;
         m.castShadow = false;
+        if (p.lo) b.nearOnly.add(m);
         return m;
       });
-      // Small detail (`shadow: false`, e.g. pneumatophores) gets no shadow twin.
+      const ringMeshes = parts.filter((p) => p.lo).map((p) => {
+        b.ringMatrix ??= new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(THREE.DynamicDrawUsage);
+        const m = newInstanced(p.lo!, materials[p.name], n);
+        m.instanceMatrix = b.ringMatrix;
+        m.name = `veg-ring-${p.name}-${name}-${v}`;
+        m.castShadow = false;
+        return m;
+      });
+      // Small detail (`shadow: false`, e.g. pneumatophores) gets no shadow twin. A coarse twin casts for the full mesh.
       const shadowMeshes = parts.filter((p) => p.shadow !== false).map((p) => {
-        const m = newInstanced(p.geometry, materials[p.name], n);
+        const m = newInstanced(p.lo ?? p.geometry, materials[p.name], n);
         m.instanceMatrix = castMatrix;
         m.name = `veg-shadow-${p.name}-${name}-${v}`;
         m.onBeforeShadow = () => { m.count = b.nCast; };
@@ -218,8 +236,8 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
       // Cards start beyond LOD0, which is wider than the shadow map's reach: they never cast.
       cards.castShadow = false;
 
-      for (const m of [...partMeshes, ...shadowMeshes, cards]) g.add(m);
-      b.parts = partMeshes; b.shadows = shadowMeshes; b.cards = cards;
+      for (const m of [...partMeshes, ...ringMeshes, ...shadowMeshes, cards]) g.add(m);
+      b.parts = partMeshes; b.ring = ringMeshes; b.shadows = shadowMeshes; b.cards = cards;
       out.push(b);
     });
     built.current = out;
@@ -230,6 +248,7 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
     const before = () => {
       for (const b of built.current) {
         for (const m of b.parts) { m.count = b.n0; m.visible = b.n0 > 0; }
+        for (const m of b.ring) m.visible = false;
         b.cards.count = b.nFar + b.n1;
         b.cards.visible = b.cards.count > 0;
       }
@@ -237,7 +256,8 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
     const after = () => {
       for (const b of built.current) {
         const nNear = b.n0 + b.n1;
-        for (const m of b.parts) { m.count = nNear; m.visible = nNear > 0; }
+        for (const m of b.parts) { const c = b.nearOnly.has(m) ? b.n0 : nNear; m.count = c; m.visible = c > 0; }
+        for (const m of b.ring) m.visible = b.n1 > 0;
         b.cards.count = lod.current.farCards ? b.nFar : 0;
         b.cards.visible = b.cards.count > 0;
       }
@@ -251,7 +271,7 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
       reflectionHooks.after.delete(after);
       vegStats.delete(stats);
       statsRef.current = null;
-      for (const b of out) for (const m of [...b.parts, ...b.shadows, b.cards]) { g.remove(m); m.dispose(); }
+      for (const b of out) for (const m of [...b.parts, ...b.ring, ...b.shadows, b.cards]) { g.remove(m); m.dispose(); }
       built.current = [];
     };
   }, [bakes, variants, materials, instances]);
@@ -298,7 +318,12 @@ export function InstancedSpecies({ variants, materials, instances, lod0, reflLod
       gatherMatrices(b.matrices, b.near, n0, pm);
       gatherMatrices(b.matrices, b.near, n1, pm, tail, n0);
       commit(b.partMatrix, n0 + n1, b.partRange);
-      for (const m of b.parts) { m.count = n0 + n1; m.visible = n0 + n1 > 0; }
+      for (const m of b.parts) { const c = b.nearOnly.has(m) ? n0 : n0 + n1; m.count = c; m.visible = c > 0; }
+      if (b.ringMatrix) {
+        gatherMatrices(b.matrices, b.near, n1, b.ringMatrix.array as Float32Array, tail, 0);
+        commit(b.ringMatrix, n1, b.ringRange);
+        for (const m of b.ring) { m.count = n1; m.visible = n1 > 0; }
+      }
       const nc = l.castShadow ? partitionShadow(b.xs, b.ys, b.zs, b.ls, cam.x, cam.z, l.lod0, box, b.cast) : 0;
       b.nCast = nc;
       gatherMatrices(b.matrices, b.cast, nc, b.castMatrix.array as Float32Array);

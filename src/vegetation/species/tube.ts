@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Curve = (t: number, o: THREE.Vector3) => THREE.Vector3;
 
@@ -64,5 +65,51 @@ export function tube(at: Curve, rad: (t: number) => number, radial: number, segs
   attr(g, 'position', pos, 3); attr(g, 'normal', nrm, 3); attr(g, 'uv', uv, 2);
   attr(g, 'color', col, 3); attr(g, 'aFlex', fl, 1);
   g.setIndex(idx);
+  g.userData.tube = { radial, segs } satisfies TubeGrid;
   return g;
+}
+
+interface TubeGrid { radial: number; segs: number }
+
+/**
+ * Index list of a coarse tube over the SAME vertices as `tube(…, radial, segs, …)`: three sides (four from eight
+ * sides up) and every second ring (the last ring always). About a quarter of the triangles. `offset` = the tube's
+ * first vertex in a merged buffer.
+ */
+export function tubeLoIndex(radial: number, segs: number, offset = 0, out: number[] = []): number[] {
+  const sides = radial >= 8 ? 4 : Math.min(3, radial);
+  const js: number[] = [];
+  for (let k = 0; k < sides; k++) js.push(Math.round((k * radial) / sides));
+  const rings: number[] = [];
+  for (let i = 0; i < segs; i += 2) rings.push(i);
+  rings.push(segs);
+  for (let a = 0; a + 1 < rings.length; a++) {
+    const r0 = offset + rings[a] * (radial + 1), r1 = offset + rings[a + 1] * (radial + 1);
+    for (let k = 0; k < sides; k++) {
+      const j0 = js[k], j1 = js[(k + 1) % sides];
+      out.push(r0 + j0, r0 + j1, r1 + j0, r0 + j1, r1 + j1, r1 + j0);
+    }
+  }
+  return out;
+}
+
+/**
+ * Merge bark pieces into one geometry and make its coarse twin `lo`: the same vertex buffers (no extra memory but
+ * the index), tubes re-indexed by `tubeLoIndex`, other pieces unchanged. For the shadow pass and trees past the
+ * near ring, where a prop root is a pixel or two wide.
+ */
+export function mergeWithLo(pieces: THREE.BufferGeometry[]): { geometry: THREE.BufferGeometry; lo: THREE.BufferGeometry } {
+  const geometry = mergeGeometries(pieces)!;
+  const idx: number[] = [];
+  let offset = 0;
+  for (const g of pieces) {
+    const t = g.userData.tube as TubeGrid | undefined;
+    if (t) tubeLoIndex(t.radial, t.segs, offset, idx);
+    else { const src = g.index!.array; for (let i = 0; i < src.length; i++) idx.push(src[i] + offset); }
+    offset += g.getAttribute('position').count;
+  }
+  const lo = new THREE.BufferGeometry();
+  for (const name of Object.keys(geometry.attributes)) lo.setAttribute(name, geometry.getAttribute(name));
+  lo.setIndex(idx);
+  return { geometry, lo };
 }

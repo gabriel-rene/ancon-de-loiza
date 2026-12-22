@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { keyed } from '../scene/glsl/shaderKey';
 import { HIP, WING_K, type Shape } from './geometry';
 
 type K = { root: number; hinge: number; back: number };
@@ -53,19 +54,19 @@ void main() {
 /** Lit, vertex-coloured bird/fish/manatee material plus its depth twin (so shadows fold and flap too). */
 export function faunaMaterials(s: Shape): { material: THREE.Material; depth: THREE.Material } {
   const k = WING_K[s], uniforms = { uWingK: { value: new THREE.Vector3(k.root, k.hinge, k.back) }, uHip: { value: new THREE.Vector2(...HIP[s]) } };
-  const material = new CustomShaderMaterial({
+  const material = new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, uniforms,
     vertexColors: true, roughness: s === 'mullet' ? 0.35 : 0.85, metalness: 0, side: THREE.DoubleSide,
-  });
-  const depth = new CustomShaderMaterial({
+  }));
+  const depth = new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshDepthMaterial, vertexShader: VERTEX, uniforms, depthPacking: THREE.RGBADepthPacking,
-  });
+  }));
   return { material, depth };
 }
 
 /** Water ring: a flat quad; an annulus grows from 15 % to the full radius and fades over its life (per-instance aRing = age01). */
 export function ringMaterial(): THREE.Material {
-  return new CustomShaderMaterial({
+  return new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshBasicMaterial,
     vertexShader: /* glsl */ `
       attribute float aRing;
@@ -83,5 +84,5 @@ export function ringMaterial(): THREE.Material {
         csm_DiffuseColor = vec4(0.92, 0.95, 0.97, a);
       }`,
     transparent: true, depthWrite: false,
-  });
+  }));
 }

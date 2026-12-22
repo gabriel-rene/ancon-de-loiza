@@ -1,6 +1,7 @@
 // src/ancon/RopeSet.ts
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { keyed } from '../scene/glsl/shaderKey';
 import type { WorldFields } from '../terrain/fields';
 import type { CrossingGeometry } from './geometry';
 import type { VesselPose } from './pose';
@@ -39,7 +40,7 @@ export class RopeSet {
     // Ropes stay at least ~0.6 px wide on screen: grow along the normal with distance (no shimmer at bank range).
     // Seen from high above (aerial) the widening fades out: there a fattened rope read as a bright dashed line.
     // Weathered manila / sisal: a muted grey-brown, not a fresh orange.
-    this.material = new CustomShaderMaterial({
+    this.material = new CustomShaderMaterial(keyed({
       baseMaterial: THREE.MeshStandardMaterial,
       color: spec.kind === 'steelPontoon' ? 0x4a4036 : 0x74695a, roughness: 0.95,
       uniforms: { uPx: this.uPx, uR: { value: ROPE_R } },
@@ -53,7 +54,7 @@ export class RopeSet {
           vPosition = position;   // CSM replaces begin_vertex, which is where three sets the alpha-hash coordinate
           #endif
         }`,
-    });
+    }));
     const count = this.mode === 'haul' ? 2 * (o.segments + 1) : this.mode === 'shore' ? 2 * o.segments + 1 : this.mode === 'moor' ? 9 : 0;
     const nLines = this.mode === 'haul' || this.mode === 'moor' ? 2 : this.mode === 'shore' ? 1 : 0;
     for (let i = 0; i < nLines; i++) {

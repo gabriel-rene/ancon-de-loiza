@@ -1,6 +1,12 @@
 export type Quality = 'high' | 'medium' | 'low';
 export interface QualitySettings {
-  dpr: [number, number]; nearSize: number; farSize: number; reflScale: number; shadowMap: number; shadowHalf: number; ao: boolean;
+  dpr: [number, number];
+  /**
+   * The most pixels the scene is drawn at, in megapixels (see `canvasDpr`). Almost all of a frame's cost is per
+   * pixel, so on a large screen the pixel ratio alone is no limit: a 4K window at 1.75 was 5.9 MP and 14 ms a frame.
+   */
+  pixels: number;
+  nearSize: number; farSize: number; reflScale: number; shadowMap: number; shadowHalf: number; ao: boolean;
   /**
    * lod0: full-mesh radius (m); reflLod0: radius (m) within which the water reflection also
    * draws full meshes (0 = reflection uses cards only); farCards: draw impostor cards beyond
@@ -25,22 +31,38 @@ export interface QualitySettings {
   relief: boolean;
 }
 export const QUALITY: Record<Quality, QualitySettings> = {
-  // DPR capped at 1.75: at 2 the ride view sat on the 60 fps floor (the world alone ran 62–65 fps at 2880×1800).
-  high: { dpr: [1, 1.75], nearSize: 512, farSize: 512, reflScale: 0.5, shadowMap: 4096, shadowHalf: 140, ao: true,
-    veg: { density: 1, lod0: 220, reflLod0: 50, farCards: true, farRing: true, groundRadius: 60 },
+  // DPR capped at 1.75 and the frame at 3.5 MP: a laptop window keeps about 1.65, a 4K window draws 2592×1350.
+  // LOD0 120 m (medium 105 m): past that a pixel is wider than a leaf, so a full mesh is noise that flickers when the
+  // camera moves; the card is one filtered picture and stays calm. The far bank seen from a landing is all cards.
+  high: { dpr: [1, 1.75], pixels: 3.5, nearSize: 512, farSize: 512, reflScale: 0.5, shadowMap: 4096, shadowHalf: 140, ao: true,
+    veg: { density: 1, lod0: 120, reflLod0: 50, farCards: true, farRing: true, groundRadius: 60 },
     ancon: { ropeSegments: 40, ropeRadial: 6, passengers: 1 }, traffic: { bridgeCars: 10 },
     fauna: { flock: 4, fishers: 2, frigates: 3, wadersPerLanding: 5, reflect: true }, community: { neighbours: 8 }, sketchLines: true, relief: true },
-  medium: { dpr: [1, 1.5], nearSize: 384, farSize: 256, reflScale: 0.35, shadowMap: 2048, shadowHalf: 110, ao: true,
-    veg: { density: 0.7, lod0: 150, reflLod0: 25, farCards: true, farRing: true, groundRadius: 45 },
+  medium: { dpr: [1, 1.5], pixels: 2.2, nearSize: 384, farSize: 256, reflScale: 0.35, shadowMap: 2048, shadowHalf: 110, ao: true,
+    veg: { density: 0.7, lod0: 105, reflLod0: 25, farCards: true, farRing: true, groundRadius: 45 },
     ancon: { ropeSegments: 32, ropeRadial: 6, passengers: 1 }, traffic: { bridgeCars: 10 },
     fauna: { flock: 4, fishers: 2, frigates: 3, wadersPerLanding: 5, reflect: true }, community: { neighbours: 6 }, sketchLines: true, relief: true },
-  low: { dpr: [1, 1], nearSize: 256, farSize: 192, reflScale: 0.25, shadowMap: 0, shadowHalf: 0, ao: false,
+  low: { dpr: [1, 1], pixels: 2, nearSize: 256, farSize: 192, reflScale: 0.25, shadowMap: 0, shadowHalf: 0, ao: false,
     // Low keeps cards beyond LOD0 (without them the banks past 90 m were bare while the water
     // still reflected cards) but skips the distant ring (placement cost on slow devices).
     veg: { density: 0.4, lod0: 90, reflLod0: 0, farCards: true, farRing: false, groundRadius: 25 },
     ancon: { ropeSegments: 20, ropeRadial: 4, passengers: 0.5 }, traffic: { bridgeCars: 6 },
     fauna: { flock: 2, fishers: 1, frigates: 2, wadersPerLanding: 3, reflect: false }, community: { neighbours: 4 }, sketchLines: false, relief: false },
 };
+
+/** Below this pixel ratio the picture is too soft to read: a huge window on Low stops here and pays for the pixels. */
+export const DPR_FLOOR = 0.75;
+
+/**
+ * The canvas pixel ratio for a `w` × `h` CSS-pixel canvas on a screen with pixel ratio `device`: the screen's own
+ * ratio inside the tier's `dpr` range (what R3F does with a [min, max] pair), then lowered until the frame fits the
+ * tier's pixel budget. Rounded down to 0.01 so a 1 px window change does not move it.
+ */
+export function canvasDpr(q: Pick<QualitySettings, 'dpr' | 'pixels'>, w: number, h: number, device: number): number {
+  const tier = Math.min(q.dpr[1], Math.max(q.dpr[0], device));
+  const budget = Math.sqrt((q.pixels * 1e6) / Math.max(1, w * h));
+  return Math.max(DPR_FLOOR, Math.floor(Math.min(tier, budget) * 100) / 100);
+}
 
 /** Spec 7a §2.2: who chose the tier. Only 'auto' runs the governor. */
 export type QualityMode = 'auto' | 'hand' | 'url' | 'off';

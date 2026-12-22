@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { keyed } from './glsl/shaderKey';
 import { SNOISE_GLSL } from './glsl/noise';
 import { groundUniforms } from './groundUniforms';
 import { sunUniforms } from './sunUniforms';
@@ -142,12 +143,12 @@ export const terrainFragment = /* glsl */ `
       }`;
 
 export function makeTerrainMaterial(info: THREE.Texture, rect: THREE.Vector4, waterInfo: THREE.Texture) {
-  return new CustomShaderMaterial({
+  return new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshStandardMaterial,
     uniforms: { uInfo: { value: info }, uRect: { value: rect }, uWaterInfo: { value: waterInfo }, ...sunUniforms, ...groundUniforms, ...shoreUniforms },
     vertexShader: /* glsl */ `
       varying vec3 vW; varying vec3 vNw;
       void main(){ vW = (modelMatrix * vec4(position,1.0)).xyz; vNw = normalize(mat3(modelMatrix) * normal); }`,
     fragmentShader: terrainFragment,
-  });
+  }));
 }

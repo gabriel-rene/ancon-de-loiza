@@ -14,4 +14,9 @@ export interface PlantPart {
   name: 'bark' | 'foliage'; geometry: THREE.BufferGeometry;
   /** false: never drawn into the shadow map (small detail whose shadow is below a shadow texel, e.g. pneumatophores). */
   shadow?: false;
+  /**
+   * A coarse twin over the same vertices (about a quarter of the triangles). Drawn in the shadow pass and for the
+   * plants past the near ring (beyond `reflLod0`), where the difference is under a pixel or a shadow texel.
+   */
+  lo?: THREE.BufferGeometry;
 }
