@@ -1,7 +1,7 @@
 import signSvg from '../../docs/assets/el-ancon-de-loiza-sign.svg?raw';
 import type { RoadSurface } from '../data/eras';
 import { cellRng } from '../vegetation/rng';
-import { ATLAS, REGIONS, type SignRegion } from './signAtlas';
+import { ATLAS, PAD, REGIONS, type SignRegion } from './signAtlas';
 
 /*
  * Procedural infrastructure textures (browser only: 2D canvas). Concrete is painted near-white so the
@@ -167,6 +167,19 @@ const fill = (g: CanvasRenderingContext2D, r: SignRegion, color: string) => { co
  * the ferry's weekend-trips board, the striped awning of the Cortijo house, and the "El ANCON de LOIZA"
  * sign drawn from docs/assets. The SVG loads asynchronously; `ready` resolves once it is painted in.
  */
+/** Spreads every region's edge pixels PAD px outward (signAtlas.ts PAD): the gap never shows on a far sign. */
+function bleed(g: CanvasRenderingContext2D, c: HTMLCanvasElement) {
+  g.save(); g.imageSmoothingEnabled = false;
+  for (const [x, y, w, h] of Object.values(REGIONS)) {
+    g.drawImage(c, x, y, w, 1, x, y - PAD, w, PAD);
+    g.drawImage(c, x, y + h - 1, w, 1, x, y + h, w, PAD);
+    // The side strips copy the padded column, so the corners fill too. The source stays inside the canvas.
+    const y0 = Math.max(0, y - PAD), y1 = Math.min(ATLAS.h, y + h + PAD);
+    g.drawImage(c, x, y0, 1, y1 - y0, x - PAD, y0, PAD, y1 - y0);
+    g.drawImage(c, x + w - 1, y0, 1, y1 - y0, x + w, y0, PAD, y1 - y0);
+  }
+  g.restore();
+}
 export function paintSigns(): { canvas: HTMLCanvasElement; ready: Promise<void> } {
   const [c, g] = canvas(ATLAS.w, ATLAS.h);
   g.fillStyle = '#e7ece3'; g.fillRect(0, 0, ATLAS.w, ATLAS.h);
@@ -201,12 +214,14 @@ export function paintSigns(): { canvas: HTMLCanvasElement; ready: Promise<void> 
     for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? '#efe8da' : '#c4402f'; g.fillRect(x + (i * w) / n, y, w / n + 1, h); }
     weather(g, 'stripes', 5, 0.5);
   }
+  bleed(g, c);
   const ready = new Promise<void>((done) => {
     const img = new Image();
     img.onload = () => {
       const [x, y, w, h] = REGIONS.loiza;
       g.drawImage(img, 0, 30, 926, 140, x, y, w, h);
       weather(g, 'loiza', 6, 0.8);
+      bleed(g, c);
       done();
     };
     img.onerror = () => done();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { keyed } from '../scene/glsl/shaderKey';
 import { WIND_DIR } from '../geo/constants';
 import { sunUniforms } from '../scene/sunUniforms';
 
@@ -119,14 +120,14 @@ export interface PlantMaterialOpts {
 /** A wind-swayed MeshStandardMaterial plus the matching depth material for `customDepthMaterial`. */
 export function makePlantMaterials(opts: PlantMaterialOpts): { material: THREE.Material; depth: THREE.Material } {
   const material = makePlantMaterial(opts);
-  const depth = new CustomShaderMaterial({
+  const depth = new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshDepthMaterial,
     vertexShader: WIND_VERTEX,
     uniforms: { ...windUniforms },
     depthPacking: THREE.RGBADepthPacking,
     map: opts.map ?? null,
     alphaTest: opts.alphaTest ?? 0,
-  });
+  }));
   return { material, depth };
 }
 
@@ -134,7 +135,7 @@ export function makePlantMaterials(opts: PlantMaterialOpts): { material: THREE.M
 export function makePlantMaterial(opts: PlantMaterialOpts): THREE.Material {
   const foliage = opts.part === 'foliage';
   const alphaTest = opts.alphaTest ?? 0;
-  return new CustomShaderMaterial({
+  return new CustomShaderMaterial(keyed({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: WIND_VERTEX,
     fragmentShader: foliage ? foliageFragment(!!opts.bentNormals, !!opts.fade, !!opts.upNormals) : undefined,
@@ -150,5 +151,5 @@ export function makePlantMaterial(opts: PlantMaterialOpts): THREE.Material {
     alphaTest,
     vertexColors: !!opts.vertexColors,
     side: foliage ? THREE.DoubleSide : THREE.FrontSide,
-  });
+  }));
 }

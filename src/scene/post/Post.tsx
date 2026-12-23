@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { Bloom, EffectComposer, EffectGroup, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { Bloom, EffectComposer, EffectGroup, ToneMapping } from '@react-three/postprocessing';
 import { ToneMappingMode, type EffectPass } from 'postprocessing';
 import { useEffect, useMemo, useRef, type ReactElement, type RefObject } from 'react';
 import { useStore } from '../../state/store';
@@ -8,7 +8,8 @@ import { prefersReducedMotion } from '../../ui/motion';
 import type { Sun } from '../useSun';
 import { GradeEffect } from './GradeEffect';
 import { HeightFogEffect } from './HeightFogEffect';
-import { opaqueAO } from './opaqueAO';
+import { makeAAPass } from './aaPass';
+import { makeAOPass } from './aoPass';
 import { SketchEffect } from './SketchEffect';
 import { sketchClock } from './sketchClock';
 
@@ -45,6 +46,9 @@ function useSketch(fx: SketchEffect | null, sketch: boolean, pass: RefObject<Eff
   });
 }
 
+/** ?debug=1 / ?perf=1: the composer, for scripts/dev/profile.mjs (cost per pass). */
+const exposeComposer = (c: unknown) => { if (window.__ANCON_THREE__ || useStore.getState().perf || useStore.getState().debug) (window as Window & { __ANCON_COMPOSER__?: unknown }).__ANCON_COMPOSER__ = c ?? undefined; };
+
 /**
  * `sketch`: the era is 1821; only then is a SketchEffect in the chain. It stays mounted for the whole chapter, so
  * adding and removing it (an EffectPass rebuild, a shader compile) happens under the dip, not as a hitch when the
@@ -63,24 +67,28 @@ export function Post({ sun, ao, sketch, sketchLines }: { sun: Sun; ao: boolean; 
   useEffect(() => () => sketchFx?.dispose(), [sketchFx]);
   const sketchPass = useRef<EffectPass | null>(null);
   useSketch(sketchFx, sketch, sketchPass);
+  const scene = useThree((s) => s.scene);
+  const aoPass = useMemo(() => (ao ? makeAOPass(scene, camera) : null), [ao, scene, camera]);
+  useEffect(() => () => aoPass?.dispose(), [aoPass]);
+  const aaPass = useMemo(() => makeAAPass(camera), [camera]);
+  useEffect(() => () => aaPass.dispose(), [aaPass]);
   return (
-    <EffectComposer multisampling={0}>
+    <EffectComposer multisampling={0} ref={exposeComposer}>
       {(
         [
-          ao ? <N8AO key="ao" ref={opaqueAO} aoRadius={3} distanceFalloff={1.5} intensity={2.2} halfRes /> : null,
+          // The pass itself, not <N8AO>: the wrapper makes the composer end on a full-screen copy (see aoPass.ts).
+          aoPass ? <primitive key="ao" object={aoPass} /> : null,
           <primitive key="fog" object={fog} />,
           // Threshold ~1 (HDR, pre-tonemap): the sun disc, the glow around it and the water
           // glint bloom softly; the lit landscape (well under 1) does not.
           <Bloom key="bloom" mipmapBlur intensity={0.3} luminanceThreshold={1.6} luminanceSmoothing={0.4} radius={0.6} />,
           <primitive key="grade" object={grade} />,
           <ToneMapping key="tonemap" mode={ToneMappingMode.ACES_FILMIC} />,
-          // 1821 only: after the tonemap (display-range colour, so the paper is the paper), before the vignette.
+          // 1821 only: after the tonemap (display-range colour, so the paper is the paper), before the edge smoothing and the vignette.
           sketchFx && sketchLines ? <EffectGroup key="sketch" ref={sketchPass}><primitive object={sketchFx} /></EffectGroup> : null,
           sketchFx && !sketchLines ? <primitive key="sketch-wash" object={sketchFx} /> : null,
-          <Vignette key="vignette" offset={0.3} darkness={0.5} />,
-          // postprocessing sorts convolution effects (SMAA) to the front of their merged pass, so SMAA runs first in it and never sees the grain.
-          <SMAA key="smaa" />,
-          <Noise key="noise" opacity={0.025} premultiply />,
+          // Edge smoothing, vignette and grain: a pass of their own, after the tone mapping (see aaPass.ts).
+          <primitive key="aa" object={aaPass} />,
         ] as (ReactElement | null)[]
       ).filter(Boolean)}
     </EffectComposer>

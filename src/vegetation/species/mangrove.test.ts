@@ -47,3 +47,21 @@ test('prop roots reach the mud 1.5–3.5 m out; no NaNs in positions or normals'
     expect(far).toBeGreaterThan(0); expect(maxR).toBeLessThan(3.7);
   }
 });
+test('bark has a coarse twin over the same vertices with about a quarter of the triangles', () => {
+  for (const seed of [1, 2, 3]) {
+    const bark = buildMangrove(seed).find((p) => p.name === 'bark')!;
+    expect(bark.lo).toBeDefined();
+    const hi = bark.geometry, lo = bark.lo!;
+    expect(lo.getAttribute('position')).toBe(hi.getAttribute('position'));   // shared buffers
+    expect(lo.getAttribute('aFlex')).toBe(hi.getAttribute('aFlex'));
+    expect(tris(lo)).toBeLessThan(tris(hi) * 0.32);
+    expect(tris(lo)).toBeGreaterThan(tris(hi) * 0.15);
+    const n = hi.getAttribute('position').count;
+    for (const i of lo.index!.array) expect(i).toBeLessThan(n);
+    // Every root still reaches the mud: the coarse index keeps each tube's last ring.
+    const pos = hi.getAttribute('position') as THREE.BufferAttribute;
+    let minY = Infinity;
+    for (const i of lo.index!.array) minY = Math.min(minY, pos.getY(i));
+    expect(minY).toBeLessThanOrEqual(-0.2);
+  }
+});

@@ -18,7 +18,11 @@ export function infraMaterials() {
   signs.ready.then(() => { signMap.needsUpdate = true; });
   cache = {
     wood: v.wood, iron: v.iron,
-    sign: new THREE.MeshStandardMaterial({ map: signMap, vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }),   // the awning is seen from below
+    // Lettering lies 2–12 mm in front of its wall or board. Past ~150 m that is less than one step of the depth
+    // buffer, so the wall showed through in patches that came and went. The polygon offset keeps it in front at
+    // any distance (it counts in depth-buffer steps, not in metres). Both sides: the awning is seen from below.
+    sign: new THREE.MeshStandardMaterial({ map: signMap, vertexColors: true, roughness: 0.8, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     concrete: new THREE.MeshStandardMaterial({ map: canvasTexture(paintConcrete()), vertexColors: true, roughness: 0.92 }),
     zinc: new THREE.MeshStandardMaterial({ map: canvasTexture(paintZinc()), vertexColors: true, roughness: 0.55, metalness: 0.4 }),
     thatch: new THREE.MeshStandardMaterial({ map: canvasTexture(paintThatch()), vertexColors: true, roughness: 1 }),

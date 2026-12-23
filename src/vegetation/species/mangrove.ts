@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellRng } from '../rng';
 import type { PlantPart } from '../types';
-import { tube, type Curve } from './tube';
+import { mergeWithLo, tube, type Curve } from './tube';
 
 /*
  * Red mangrove (Rhizophora mangle), the fringe tree at the water's edge (research §5). Numbers
@@ -142,7 +141,7 @@ function buildCanopy(rng: Rng, C: THREE.Vector3, rx: number, ry: number, rz: num
 
 /**
  * Build one red mangrove (base at the origin, up = +Y). Deterministic in `seed`.
- * Parts: `bark` (stems, branches, prop and drop roots; vertex colours) and `foliage` (leaf
+ * Parts: `bark` (stems, branches, prop and drop roots; vertex colours; with a coarse `lo` twin) and `foliage` (leaf
  * cards mapped with `paintMangroveLeaves()`, vertex-colour tint per card).
  */
 export function buildMangrove(seed: number): PlantPart[] {
@@ -240,9 +239,10 @@ export function buildMangrove(seed: number): PlantPart[] {
   }
 
   const canopy = buildCanopy(rng, C, rx, ry, rz);
-  const barkG = mergeGeometries(bark)!;
+  const { geometry: barkG, lo } = mergeWithLo(bark);
   bark.forEach((g) => g.dispose());
   barkG.computeBoundingBox(); barkG.computeBoundingSphere();
+  lo.boundingBox = barkG.boundingBox; lo.boundingSphere = barkG.boundingSphere;
   canopy.computeBoundingBox(); canopy.computeBoundingSphere();
-  return [{ name: 'bark', geometry: barkG }, { name: 'foliage', geometry: canopy }];
+  return [{ name: 'bark', geometry: barkG, lo }, { name: 'foliage', geometry: canopy }];
 }

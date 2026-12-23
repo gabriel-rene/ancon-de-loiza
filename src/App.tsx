@@ -21,12 +21,14 @@ import { SceneFrame } from './ui/SceneFrame';
 import { SkipLink } from './ui/SkipLink';
 import { TitleCard } from './ui/TitleCard';
 import { Toolbar } from './ui/Toolbar';
+import { useCanvasDpr } from './ui/useCanvasDpr';
 import { useIdle } from './ui/useIdle';
 
 const DebugPanel = lazy(() => import('./ui/DebugPanel').then((m) => ({ default: m.DebugPanel })));
 
 export function App() {
   const q = QUALITY[useStore((s) => s.quality)];
+  const dpr = useCanvasDpr(q);
   const debug = useStore((s) => s.debug);
   const perf = useStore((s) => s.perf);
   const lang = useStore((s) => s.lang);
@@ -46,7 +48,7 @@ export function App() {
           <SceneFrame>
             <Canvas
               frameloop={warm ? 'always' : 'never'}
-              dpr={q.dpr}
+              dpr={dpr}
               shadows={q.shadowMap > 0 ? 'percentage' : false}
               camera={{ fov: 42, near: 1.5, far: 40000, position: [600, 450, 700] }}
               gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: THREE.NoToneMapping }}

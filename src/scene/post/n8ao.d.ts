@@ -4,7 +4,12 @@ declare module 'n8ao' {
   export class N8AOPostPass {
     constructor(scene: Scene, camera: Camera);
     autoDetectTransparency: boolean;
-    configuration: { transparencyAware: boolean };
+    configuration: {
+      transparencyAware: boolean; aoRadius: number; distanceFalloff: number; intensity: number; halfRes: boolean;
+      aoSamples: number; denoiseSamples: number; denoiseRadius: number;
+    };
+    enabled: boolean;
+    dispose(): void;
     detectTransparency(): void;
   }
 }
